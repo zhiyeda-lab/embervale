@@ -2,7 +2,7 @@
 // Third-person open world: Pilgrim Road route, five-task story, seven
 // landmarks, a rideable stag, live minimap and a full parchment map.
 import * as THREE from 'three';
-import {buildWorld,animateWorld,groundHeight,colliders,LANDMARKS,WORLD_R,makeGlow,getGlowTex} from './world.js';
+import {buildWorld,animateWorld,groundHeight,surfaceHeight,colliders,LANDMARKS,WORLD_R,makeGlow,getGlowTex} from './world.js';
 import {buildPilgrim,animatePilgrim,buildStag,animateStag,buildVillager} from './character.js';
 import {QUESTS,DIALOG} from './quests.js';
 import {drawMap} from './minimap.js';
@@ -27,7 +27,7 @@ const stag=buildStag();scene.add(stag.group);
 // Villagers with home spots and gentle wandering.
 const villagers=[
   {name:'Elder Mara',x:-98,z:54,home:[-98,54],dialog:'elderStart',fixed:true},
-  {name:'Tam the Fisher',x:16,z:70,home:[16,70],dialog:'fisher'},
+  {name:'Tam the Fisher',x:16,z:95,home:[16,95],dialog:'fisher'},
   {name:'Wren, Grove Keeper',x:-66,z:-44,home:[-66,-44],dialog:'keeper'},
   {name:'Old Boro',x:24,z:-64,home:[24,-64],dialog:'miller'},
   {name:'Pip',x:-90,z:66,home:[-90,66],dialog:'elderLater'},
@@ -274,7 +274,7 @@ function frame(){
     if(keys.KeyA||keys.ArrowLeft)ix-=1;if(keys.KeyD||keys.ArrowRight)ix+=1;
   }
   const moving=ix||iz;
-  const inWater=groundHeight(player.x,player.z)<.8;
+  const inWater=surfaceHeight(player.x,player.z,player.y)<.8;
   const run=keys.ShiftLeft||keys.ShiftRight;
   const topSpeed=(state.riding?(run?27:16):(run?13.5:8.2))*(inWater?.45:1);
   player.speed+= ((moving?topSpeed:0)-player.speed)*Math.min(1,dt*5);
@@ -293,10 +293,16 @@ function frame(){
   if(dc>WORLD_R-8){player.x*=(WORLD_R-8)/dc;player.z*=(WORLD_R-8)/dc;
     if(state.started)toast('The crater rim is too steep here. The road is the way.')}
   for(const c of colliders){
+    if(c.yMax!==undefined&&player.y>c.yMax)continue;
+    if(c.yMin!==undefined&&player.y<c.yMin)continue;
     const dx=player.x-c.x,dz=player.z-c.z,d=Math.hypot(dx,dz);
     if(d<c.r&&d>.01){player.x=c.x+dx/d*c.r;player.z=c.z+dz/d*c.r}
   }
-  const ground=groundHeight(player.x,player.z);
+  // The objective pillar of light is solid: no walking through it.
+  // Radius 2.3 stays inside shard pickup (4) and talk/interact (9.5).
+  {const o=objective(),dx=player.x-o.x,dz=player.z-o.z,d=Math.hypot(dx,dz);
+   if(d<2.3&&d>.01){player.x=o.x+dx/d*2.3;player.z=o.z+dz/d*2.3}}
+  const ground=surfaceHeight(player.x,player.z,player.y);
   jumpBuffer=Math.max(0,jumpBuffer-dt);
   coyote=player.grounded?.13:Math.max(0,coyote-dt);
   if(jumpBuffer>0&&coyote>0&&state.started&&!state.riding){
@@ -310,7 +316,7 @@ function frame(){
   landDip=Math.max(0,landDip-dt*1.8);
 
   if(state.riding){stagPos.x=player.x;stagPos.z=player.z;stagPos.heading=player.heading}
-  const stagGround=groundHeight(stagPos.x,stagPos.z);
+  const stagGround=surfaceHeight(stagPos.x,stagPos.z,state.riding?player.y:stag.group.position.y);
   stag.group.position.set(stagPos.x,stagGround,stagPos.z);
   stag.group.rotation.y=stagPos.heading;
   animateStag(stag,state.riding?player.speed:0,t);
@@ -402,7 +408,7 @@ function frame(){
     focus.x-Math.sin(camYaw)*Math.cos(camPitch)*camDist,
     focus.y+Math.sin(camPitch)*camDist,
     focus.z-Math.cos(camYaw)*Math.cos(camPitch)*camDist);
-  camPos.y=Math.max(camPos.y,groundHeight(camPos.x,camPos.z)+2.2);
+  camPos.y=Math.max(camPos.y,surfaceHeight(camPos.x,camPos.z)+2.2);
   const lookTarget=new THREE.Vector3(
     focus.x+Math.sin(camYaw)*7,focus.y+1.2,focus.z+Math.cos(camYaw)*7);
   if(!state.started||camBlend<1){

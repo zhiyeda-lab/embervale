@@ -35,6 +35,30 @@ export function groundHeight(x,z){
   h=h*(1-tower*.75)+15.5*(tower*.75);
   return h;
 }
+// Mirror Lake bridge deck: visual planks span x 16..70 at deck-top height
+// 2.17..3.67 while the lakebed below sits near -2, so movement must ride
+// the deck, not the terrain. Approach ramps taper to the shore at x 4..16
+// and x 70..82. bridgeProfile is the single source for deck-top height,
+// shared by the plank visuals and surfaceHeight below.
+function bridgeProfile(x){
+  if(x<16)return -0.72+(2.17+0.72)*smooth(4,16,x);
+  if(x>70)return 2.17+(0.45-2.17)*smooth(70,82,x);
+  return 2.17+Math.sin((x-16)/54*Math.PI)*1.5;
+}
+export function bridgeHeight(x,z){
+  if(x<4||x>82)return null;
+  const f=clamp((x-16)/54,0,1),zc=58-Math.sin(f*Math.PI)*3.5;
+  if(Math.abs(z-zc)>3.1)return null;
+  return bridgeProfile(x);
+}
+// Walkable surface: terrain, or the bridge deck when the walker is already
+// near deck height (climbed the ramp / falling onto it). Someone wading
+// under the bridge stays on the lakebed instead of snapping up 5m.
+export function surfaceHeight(x,z,currentY=Infinity){
+  const g=groundHeight(x,z),b=bridgeHeight(x,z);
+  if(b===null||currentY<b-1.4)return g;
+  return Math.max(g,b);
+}
 export const colliders=[];
 function mat(color,rough=.9,extra={}){return new THREE.MeshStandardMaterial({color,roughness:rough,metalness:0,...extra})}
 function box(parent,w,h,d,color,x,z,y=0,ry=0){
@@ -819,12 +843,22 @@ function buildBridge(scene){
     pts.push([x,y,z]);
     const plank=box(scene,3.1,.34,6.4,i%2?0x8a623f:0x9b7a4e,x,z,0);
     plank.position.y=y;plank.rotation.z=Math.cos(f*Math.PI)*.09;plank.rotation.y=(rand()-.5)*.03}
+  // Approach ramps down to each shore, following bridgeProfile so the
+  // visible planks match the walkable deck exactly.
+  for(const [x0,x1] of [[5,15],[71,81]])for(let i=0;i<6;i++){
+    const x=x0+(x1-x0)*i/5,y=bridgeProfile(x);
+    const ramp=box(scene,2.6,.34,6.4,i%2?0x8a623f:0x9b7a4e,x,58,0);
+    ramp.position.y=y-.17;ramp.rotation.z=Math.atan2(bridgeProfile(x+1)-bridgeProfile(x-1),2);
+    for(const dz of[-2.2,2.2]){const post=cyl(scene,.32,.4,3.4,0x77685c,x,58+dz,-1.2,8);
+      post.position.y=y-1.7;colliders.push({x,z:58+dz,r:.5,yMax:y-.5})}}
   for(const f of[.12,.38,.62,.88]){const x=16+f*54,z=58-Math.sin(f*Math.PI)*3.5;
     cyl(scene,1.5,1.9,3.4,0x77685c,x,z-2.2,-1.2,10);cyl(scene,1.5,1.9,3.4,0x77685c,x,z+2.2,-1.2,10);
-    box(scene,2.6,.6,6.8,0x8a7a68,x,z,.9)}
+    box(scene,2.6,.6,6.8,0x8a7a68,x,z,.9);
+    colliders.push({x,z:z-2.2,r:1.9,yMax:1.2},{x,z:z+2.2,r:1.9,yMax:1.2},{x,z,r:1.6,yMax:1.2})}
   for(const dz of[-3,3]){
     for(let i=0;i<9;i++){const f=i/8,x=17+f*52,z=58-Math.sin(f*Math.PI)*3.5+dz,y=2+Math.sin(f*Math.PI)*1.5;
       const post=cyl(scene,.17,.2,2.5,0x5a3a24,x,z,0,8);post.position.y=y+1.15;
+      colliders.push({x,z,r:.3,yMin:y-.3});
       const capB=new THREE.Mesh(new THREE.SphereGeometry(.26,9,7),mat(0xd9a441,.4,{metalness:.5}));
       capB.position.set(x,y+2.5,z);scene.add(capB)}
     for(let i=0;i<8;i++){const f1=i/8,f2=(i+1)/8;
@@ -838,8 +872,14 @@ function buildBridge(scene){
       const rope=new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,len,5),mat(0xd9c49a));
       rope.position.set((x1+x2)/2,(y1+y2)/2-.85,(z1+z2)/2);
       rope.rotation.copy(rail.rotation);scene.add(rope)}}
+  // Rail lines as a chain of small colliders so walkers/riders cannot
+  // clip through the rails off the deck edge.
+  for(const dz of[-3,3])for(let i=0;i<=32;i++){const f=i/32,x=17+f*52,
+    z=58-Math.sin(f*Math.PI)*3.5+dz,y=2.17+Math.sin(f*Math.PI)*1.5;
+    colliders.push({x,z,r:.85,yMin:y-.6})}
   for(const [x,z] of [[15,54.6],[15,61.4],[71,54.6],[71,61.4]]){
     box(scene,1,2.1,1,0x77685c,x,z,0);
+    colliders.push({x,z,r:.85,yMax:groundHeight(x,z)+2.1});
     const bulb=new THREE.Mesh(new THREE.SphereGeometry(.45,11,9),
       mat(0xffd98a,.35,{emissive:0xff9d2e,emissiveIntensity:2}));
     bulb.position.set(x,groundHeight(x,z)+2.75,z);scene.add(bulb);
