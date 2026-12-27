@@ -279,7 +279,7 @@ function frame(){
   const topSpeed=(state.riding?(run?27:16):(run?13.5:8.2))*(inWater?.45:1);
   player.speed+= ((moving?topSpeed:0)-player.speed)*Math.min(1,dt*5);
   if(moving){
-    const moveYaw=camYaw+Math.atan2(ix,iz);
+    const moveYaw=camYaw-Math.atan2(ix,iz);
     let diff=moveYaw-player.heading;
     while(diff>Math.PI)diff-=Math.PI*2;while(diff<-Math.PI)diff+=Math.PI*2;
     player.heading+=diff*Math.min(1,dt*9);
