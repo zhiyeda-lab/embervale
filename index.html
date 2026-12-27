@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EMBERVALE — An Open World to Cross</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="vignette"></div>
+<div id="banner" class="hidden"><div id="banner-title"></div><div id="banner-sub"></div></div>
+<div id="edge-arrow" class="hidden">◆➤</div>
+
+<header id="hud" class="hidden">
+  <div id="brand">EMBERVALE<span>cross the cooling crater</span></div>
+  <div id="compass"><div id="compass-strip"></div><div id="compass-pin">◆</div></div>
+  <div id="chips">
+    <div class="chip" id="chip-shards">◆ Ember shards 0/3</div>
+    <div class="chip" id="chip-places">⌖ Places 0/7</div>
+    <div class="chip" id="chip-stones">✦ Waystones 0/12</div>
+  </div>
+</header>
+
+<aside id="quest" class="hidden">
+  <div class="quest-kicker">MAIN TASK</div>
+  <h2 id="quest-title">Speak with Elder Mara</h2>
+  <p id="quest-body">She waits by the village well in Embervale.</p>
+  <div id="quest-dist">◆ 24 m</div>
+  <ol id="quest-chain"></ol>
+</aside>
+
+<div id="minimap-wrap" class="hidden">
+  <canvas id="minimap" width="196" height="196"></canvas>
+  <div id="minimap-label">EMBERVALE · M map</div>
+</div>
+
+<div id="prompt" class="hidden"></div>
+<div id="toast" class="hidden"></div>
+<div id="controls" class="hidden">WASD move · mouse drag look · Shift run · Space jump · E interact · F ride stag · M map · H help</div>
+
+<section id="map" class="hidden">
+  <div class="map-card">
+    <h2>Map of Embervale</h2>
+    <canvas id="bigmap" width="760" height="560"></canvas>
+    <p>The amber route is the Pilgrim Road. ◆ is your current task. Press M or Esc to return.</p>
+  </div>
+</section>
+
+<section id="dialog" class="hidden">
+  <div class="dialog-card">
+    <div id="dialog-name">Elder Mara</div>
+    <p id="dialog-text"></p>
+    <button id="dialog-btn">Continue</button>
+  </div>
+</section>
+
+<section id="title">
+  <div class="title-card">
+    <div class="kicker">AN OPEN WORLD IN ONE CRATER</div>
+    <h1>EMBERVALE</h1>
+    <p class="tag">Cross a cooling volcano on foot or stag-back: follow the Pilgrim Road, gather ember shards, light the beacons, and ring the Sunken Bell.</p>
+    <div class="features">
+      <span>⌖ 7 landmarks</span><span>◆ 5-task story</span><span>🦌 rideable stag</span><span>✦ 12 waystones</span>
+    </div>
+    <button id="start">Begin the crossing</button>
+    <p class="press">or press Enter</p>
+    <p class="how">WASD move · drag mouse to look · Shift run · Space jump<br>E interact · F ride / dismount · M full map</p>
+  </div>
+</section>
+
+<section id="win" class="hidden">
+  <div class="title-card small">
+    <div class="kicker">THE BELL ANSWERS</div>
+    <h1>EMBERVALE WAKES</h1>
+    <p id="win-stats"></p>
+    <button id="roam">Keep exploring</button>
+  </div>
+</section>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
