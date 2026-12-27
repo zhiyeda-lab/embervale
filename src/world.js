@@ -59,6 +59,19 @@ export function surfaceHeight(x,z,currentY=Infinity){
   if(b===null||currentY<b-1.4)return g;
   return Math.max(g,b);
 }
+// Distance to the Pilgrim Road centreline (ROUTE polyline; the visual
+// ribbon is a CatmullRom through the same points, half-width 2.5).
+export function roadDistance(x,z){
+  let best=Infinity;
+  for(let i=0;i<ROUTE.length-1;i++){
+    const [x1,z1]=ROUTE[i],[x2,z2]=ROUTE[i+1];
+    const dx=x2-x1,dz=z2-z1,L2=dx*dx+dz*dz;
+    const t=clamp(((x-x1)*dx+(z-z1)*dz)/L2,0,1);
+    best=Math.min(best,Math.hypot(x-(x1+dx*t),z-(z1+dz*t)));
+  }
+  return best;
+}
+export const isOnRoad=(x,z)=>roadDistance(x,z)<3.4;
 export const colliders=[];
 function mat(color,rough=.9,extra={}){return new THREE.MeshStandardMaterial({color,roughness:rough,metalness:0,...extra})}
 function box(parent,w,h,d,color,x,z,y=0,ry=0){
@@ -193,6 +206,7 @@ export function buildWorld(scene){
     m4.compose(new THREE.Vector3(x,h+(3+6)*s,z),q,new THREE.Vector3(s,s,s));crown2.setMatrixAt(i,m4);
   });
   trunk.castShadow=crown.castShadow=crown2.castShadow=true;
+  for(const [x,z,h,sc] of treeSpots)colliders.push({x,z,r:.72*sc}); // pine trunks
   {const cA=new THREE.Color(0x356b3d),cB=new THREE.Color(0x558a48),cC=new THREE.Color(0xd97742),tc=new THREE.Color();
    treeSpots.forEach(([x,z],i)=>{
      const nearGrove=Math.hypot(x+72,z+52)<42;
@@ -208,6 +222,7 @@ export function buildWorld(scene){
     const a=rand()*6.28,r=20+rand()*175,x=Math.cos(a)*r,z=Math.sin(a)*r,s=.5+rand()*2.2;
     e.set(rand()*3,rand()*3,rand()*3);q.setFromEuler(e);
     m4.compose(new THREE.Vector3(x,groundHeight(x,z)+s*.3,z),q,new THREE.Vector3(s,s*.75,s));rocks.setMatrixAt(i,m4);
+    if(s>1&&roadDistance(x,z)>5)colliders.push({x,z,r:.85*s}); // big boulders only
   }
   rocks.castShadow=rocks.receiveShadow=true;scene.add(rocks);
 
@@ -325,6 +340,7 @@ export function buildWorld(scene){
       gc2.copy(gA).lerp(gB,rand());if(Math.hypot(x+72,z+52)<48&&rand()<.5)gc2.lerp(gC,.7);
       bCan.setColorAt(i*2,gc2);bCan.setColorAt(i*2+1,gc2.clone().offsetHSL(0,0,.05))});
     bTrunk.castShadow=bCan.castShadow=true;
+    for(const [x,z,sc] of spots)colliders.push({x,z,r:.85*sc}); // broadleaf trunks
     if(bCan.instanceColor)bCan.instanceColor.needsUpdate=true;
     scene.add(bTrunk,bCan);
     // Bushes with berry tint variation.
@@ -356,7 +372,8 @@ export function buildWorld(scene){
     for(let i=0;i<90;i++){const a=rand()*6.28,r=22+rand()*168,x=Math.cos(a)*r,z=Math.sin(a)*r,
       s=.8+rand()*2.1;e.set(rand(),rand()*3,rand());q.setFromEuler(e);
       m4.compose(new THREE.Vector3(x,groundHeight(x,z)+s*.42,z),q,new THREE.Vector3(s,s*.5,s));
-      moss.setMatrixAt(i,m4)}
+      moss.setMatrixAt(i,m4);
+      if(s>1.1&&roadDistance(x,z)>5)colliders.push({x,z,r:.8*s})} // mossy boulders
     moss.castShadow=true;scene.add(moss);
     const scree=new THREE.InstancedMesh(new THREE.DodecahedronGeometry(.38,0),mat(0x8a7f72),260);
     for(let i=0;i<260;i++){const a=rand()*6.28,r=16+rand()*180,x=Math.cos(a)*r,z=Math.sin(a)*r,
@@ -392,10 +409,13 @@ export function buildWorld(scene){
       const x=base[0]+(rand()-.5)*10,z=base[1]+(rand()-.5)*10,h=groundHeight(x,z);if(h<1.3)continue;
       if(i%2){const stump=new THREE.Mesh(new THREE.CylinderGeometry(.75,.95,1.1,11),mat(0x7c5a3c));
         stump.position.set(x,h+.55,z);stump.castShadow=true;scene.add(stump);
+        colliders.push({x,z,r:.95});
         const rings=new THREE.Mesh(new THREE.CylinderGeometry(.68,.68,.1,11),mat(0xd9c49a));
         rings.position.set(x,h+1.12,z);scene.add(rings)}
       else{const log=new THREE.Mesh(new THREE.CylinderGeometry(.48,.58,5.6,10),mat(0x6b4630));
-        log.position.set(x,h+.5,z);log.rotation.set(0,rand()*6.28,Math.PI/2);log.castShadow=true;scene.add(log);
+        const lry=rand()*6.28;
+        log.position.set(x,h+.5,z);log.rotation.set(0,lry,Math.PI/2);log.castShadow=true;scene.add(log);
+        for(const lo of[-1.9,0,1.9])colliders.push({x:x+Math.cos(lry)*lo,z:z-Math.sin(lry)*lo,r:.62});
         const mossTop=new THREE.Mesh(new THREE.CylinderGeometry(.5,.5,5.2,10,1,false,0,2.2),mat(0x5a7242,.95));
         mossTop.position.copy(log.position);mossTop.rotation.copy(log.rotation);scene.add(mossTop)}}
   }
@@ -502,6 +522,7 @@ function lantern(scene,refs,x,z){
   const cap=new THREE.Mesh(new THREE.ConeGeometry(.62,.5,8),mat(0x5a3a24));
   cap.position.set(x,groundHeight(x,z)+4.32,z);scene.add(cap);
   const glow=makeGlow(0xffa63d,4.6,.5);glow.position.copy(bulb.position);scene.add(glow);
+  colliders.push({x,z,r:.38});
 }
 function buildVillage(scene,refs){
   hut(scene,-112,48,.4,0xf0dfbc,0xa64b32);hut(scene,-86,44,-.3,0xe8d3ae,0x7c4a2d);
@@ -564,6 +585,11 @@ function buildVillage(scene,refs){
   const fglow=makeGlow(0xff8c3a,7,.55);fglow.position.copy(fire.position);scene.add(fglow);
   refs.animated.campfire=fire;
   for(let i=0;i<7;i++)cyl(scene,.85,.95,.22,0xa89880,-98+Math.sin(i*1.7)*1.6,50+i*2.6,0,10);
+  colliders.push({x:-98,z:58,r:2.9});       // well
+  colliders.push({x:-89,z:52,r:2.6});       // cart
+  colliders.push({x:-116,z:58,r:2.7});      // haystack
+  colliders.push({x:-94,z:47,r:.4});        // signpost
+  colliders.push({x:-102,z:52,r:1.9});      // campfire ring
   for(const [x,z] of [[-98,50],[-90,58],[-106,58],[-98,68],[-82,52],[-114,62]])lantern(scene,refs,x,z);
 }
 function buildArch(scene){
@@ -614,6 +640,9 @@ function buildArch(scene){
   // Steps through the arch.
   for(let i=0;i<4;i++)B(7.5,.32,1.5,0xa89880,0,.16+i*.05,-4.5+i*2.6);
   colliders.push({x:-43,z:15,r:2.4},{x:-33,z:21,r:2.4});
+  for(const sx of[-5,5])for(const [lx,lz,lr] of [[sx*1.55,2.6,.75],[sx*1.55,-2.8,.35]])
+    colliders.push({x:-38+lx*Math.cos(.7)+lz*Math.sin(.7),
+                    z:18-lx*Math.sin(.7)+lz*Math.cos(.7),r:lr});
 }
 function buildGrove(scene,refs){
   for(let i=0;i<9;i++){const a=i/9*6.28;lantern(scene,refs,-72+Math.cos(a)*13,-52+Math.sin(a)*13)}
@@ -713,6 +742,7 @@ function buildWindmill(scene,refs){
     sack.position.set(13.6+i*1.5,groundHeight(13.6+i*1.5,-67.6)+.62,-67.6);sack.scale.y=.8;scene.add(sack)}
   cyl(scene,.7,.58,1.5,0x7c4a2d,22.8,-68.2,0,12);cyl(scene,.7,.58,1.5,0x8a5a38,24,-69.4,0,12);
   colliders.push({x:18,z:-72,r:5});
+  colliders.push({x:22.8,z:-68.2,r:.85},{x:24,z:-69.4,r:.85}); // barrels
 }
 function buildShrine(scene,refs){
   const sy=groundHeight(112,-72);
@@ -750,7 +780,8 @@ function buildShrine(scene,refs){
     const s=new THREE.Mesh(new THREE.OctahedronGeometry(h*.55,0),
       mat(0x9be7ff,.2,{emissive:0x2e9fd8,emissiveIntensity:1,transparent:true,opacity:.9,flatShading:true}));
     s.position.set(x,groundHeight(x,z)+2+h*.7,z);s.scale.y=1.9;s.rotation.set((rand()-.5)*.5,rand()*3,(rand()-.5)*.5);
-    scene.add(s)}
+    scene.add(s);colliders.push({x,z,r:.7})}
+  colliders.push({x:112,z:-72,r:3.2}); // main crystal + pedestal
   // Rune ring + gold ring + stone lanterns.
   for(let i=0;i<24;i++){const a=i/24*6.28;
     const rune=box(scene,.85,.24,.34,0xffca6a,112+Math.cos(a)*7.6,-72+Math.sin(a)*7.6,2.05,-a);
@@ -763,7 +794,7 @@ function buildShrine(scene,refs){
     const bulb=new THREE.Mesh(new THREE.SphereGeometry(.46,11,9),
       mat(0xbfeaff,.3,{emissive:0x4db8e8,emissiveIntensity:1.9}));
     bulb.position.set(x,groundHeight(x,z)+3.15,z);scene.add(bulb);
-    cone(scene,.95,.8,0x5a6a7a,x,z,3.55,4)}
+    cone(scene,.95,.8,0x5a6a7a,x,z,3.55,4);colliders.push({x,z,r:.85})}
 }
 function buildTower(scene,refs){
   const ty=groundHeight(58,-128);
@@ -922,7 +953,8 @@ function buildBeacons(scene,refs){
       s.position.set(x+Math.cos(a)*4.6,groundHeight(x+Math.cos(a)*4.6,z+Math.sin(a)*4.6)+.32,z+Math.sin(a)*4.6);
       scene.add(s)}
     for(let i=0;i<4;i++)cyl(scene,.26,.3,2.4,0x6b4630,x-3.6,z-1.6+i*.62,0,8).rotation.z=Math.PI/2;
-    refs.beacons.push({name,x,z,flame,inner,beam,lit:false});colliders.push({x,z,r:2.8});
+    refs.beacons.push({name,x,z,flame,inner,beam,lit:false});
+    colliders.push({x,z,r:2.8},{x:x+3.4,z:z+1.5,r:.35});
   }
 }
 function buildCollectibles(scene,refs){

@@ -2,7 +2,7 @@
 // Third-person open world: Pilgrim Road route, five-task story, seven
 // landmarks, a rideable stag, live minimap and a full parchment map.
 import * as THREE from 'three';
-import {buildWorld,animateWorld,groundHeight,surfaceHeight,colliders,LANDMARKS,WORLD_R,makeGlow,getGlowTex} from './world.js';
+import {buildWorld,animateWorld,groundHeight,surfaceHeight,isOnRoad,colliders,LANDMARKS,WORLD_R,makeGlow,getGlowTex} from './world.js';
 import {buildPilgrim,animatePilgrim,buildStag,animateStag,buildVillager} from './character.js';
 import {QUESTS,DIALOG} from './quests.js';
 import {drawMap} from './minimap.js';
@@ -274,9 +274,16 @@ function frame(){
     if(keys.KeyA||keys.ArrowLeft)ix-=1;if(keys.KeyD||keys.ArrowRight)ix+=1;
   }
   const moving=ix||iz;
-  const inWater=surfaceHeight(player.x,player.z,player.y)<.8;
+  // Wading slowdown only in actual lake water: the old height-only test
+  // (<.8 anywhere) misfired on ~25% of the Pilgrim Road, which dips
+  // through the lake basin. On the road (or bridge deck) never wade;
+  // the road is the fast way, +18%.
+  const surf=surfaceHeight(player.x,player.z,player.y);
+  const onRoad=isOnRoad(player.x,player.z);
+  const inWater=!onRoad&&surf<.8&&surf<=groundHeight(player.x,player.z)+.01&&
+    Math.hypot(player.x-48,player.z-42)<60;
   const run=keys.ShiftLeft||keys.ShiftRight;
-  const topSpeed=(state.riding?(run?27:16):(run?13.5:8.2))*(inWater?.45:1);
+  const topSpeed=(state.riding?(run?27:16):(run?13.5:8.2))*(inWater?.45:onRoad?1.18:1);
   player.speed+= ((moving?topSpeed:0)-player.speed)*Math.min(1,dt*5);
   if(moving){
     const moveYaw=camYaw-Math.atan2(ix,iz);
@@ -297,6 +304,15 @@ function frame(){
     if(c.yMin!==undefined&&player.y<c.yMin)continue;
     const dx=player.x-c.x,dz=player.z-c.z,d=Math.hypot(dx,dz);
     if(d<c.r&&d>.01){player.x=c.x+dx/d*c.r;player.z=c.z+dz/d*c.r}
+  }
+  // Villagers and the (unridden) stag are solid too.
+  for(const v of villagers){
+    const dx=player.x-v.x,dz=player.z-v.z,d=Math.hypot(dx,dz);
+    if(d<1.05&&d>.01){player.x=v.x+dx/d*1.05;player.z=v.z+dz/d*1.05}
+  }
+  if(!state.riding){
+    const dx=player.x-stagPos.x,dz=player.z-stagPos.z,d=Math.hypot(dx,dz);
+    if(d<1.7&&d>.01){player.x=stagPos.x+dx/d*1.7;player.z=stagPos.z+dz/d*1.7}
   }
   // The objective pillar of light is solid: no walking through it.
   // Radius 2.3 stays inside shard pickup (4) and talk/interact (9.5).
