@@ -56,3 +56,8 @@ button{cursor:pointer;border:0;border-radius:999px;background:linear-gradient(18
 .press{font:600 12px system-ui;color:#e8dbc4;opacity:.85;margin:8px 0 0}
 #quest{box-shadow:0 12px 35px rgba(0,0,0,.25),inset 0 0 24px rgba(255,166,61,.08)}
 .chip{backdrop-filter:blur(4px)}
+#objective-pill{position:fixed;top:74px;left:50%;transform:translateX(-50%);z-index:30;
+ background:rgba(28,18,8,.82);color:#ffd98a;border:1px solid rgba(255,170,60,.65);
+ padding:9px 22px;border-radius:999px;font-size:17px;font-weight:700;letter-spacing:.02em;
+ box-shadow:0 4px 24px rgba(0,0,0,.45);pointer-events:none;white-space:nowrap}
+#quest{border:2px solid rgba(255,170,60,.55)}
