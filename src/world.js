@@ -590,7 +590,7 @@ function buildVillage(scene,refs){
   colliders.push({x:-116,z:58,r:2.7});      // haystack
   colliders.push({x:-94,z:47,r:.4});        // signpost
   colliders.push({x:-102,z:52,r:1.9});      // campfire ring
-  for(const [x,z] of [[-98,50],[-90,58],[-106,58],[-98,68],[-82,52],[-114,62]])lantern(scene,refs,x,z);
+  for(const [x,z] of [[-98,50],[-90,58],[-106,58],[-93.5,68],[-82,52],[-114,62]])lantern(scene,refs,x,z);
 }
 function buildArch(scene){
   const g=new THREE.Group();g.position.set(-38,groundHeight(-38,18),18);g.rotation.y=.7;scene.add(g);

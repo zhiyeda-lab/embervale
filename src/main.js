@@ -122,7 +122,7 @@ function pumpBanner(){
 
 const state={
   started:false,quest:0,shards:0,stones:0,discovered:new Set(['village']),
-  riding:false,mapOpen:false,dialogOpen:false,won:false,time:0,
+  riding:false,mapOpen:false,dialogOpen:false,helpOpen:false,won:false,time:0,
 };
 const player={x:-98,z:72,y:0,vy:0,heading:Math.PI,speed:0,grounded:true};
 const stagPos={x:-92,z:70,heading:Math.PI-.4};
@@ -133,12 +133,13 @@ addEventListener('keydown',e=>{
   keys[e.code]=true;
   if(e.code==='Space')e.preventDefault();
   if(e.code==='Space')jumpBuffer=.13;
+  if(e.code==='KeyH'){toggleHelp();return}
+  if(e.code==='Escape'&&state.helpOpen){toggleHelp();return}
   if(!state.started){if(e.code==='Enter')start();return}
-  if(e.code==='KeyM')toggleMap();
+  if(e.code==='KeyM'&&!state.helpOpen)toggleMap();
   if(e.code==='Escape'&&state.mapOpen)toggleMap();
   if(e.code==='KeyE')interact();
   if(e.code==='KeyF')toggleRide();
-  if(e.code==='KeyH')toast('WASD move · drag mouse to look · Shift run · Space jump<br>E interact · F ride stag · M map');
 });
 addEventListener('keyup',e=>keys[e.code]=false);
 let dragging=false,lastX=0,lastY=0;
@@ -173,6 +174,9 @@ function showDialog(key){
   $('dialog').classList.remove('hidden');state.dialogOpen=true;
 }
 $('dialog-btn').onclick=()=>{$('dialog').classList.add('hidden');state.dialogOpen=false};
+function toggleHelp(){
+  state.helpOpen=!state.helpOpen;$('help').classList.toggle('hidden',!state.helpOpen);
+}
 function toggleMap(){
   state.mapOpen=!state.mapOpen;$('map').classList.toggle('hidden',!state.mapOpen);
   if(state.mapOpen)drawMap($('bigmap'),player,objective(),state.discovered,true);
@@ -265,11 +269,11 @@ function frame(){
   if(state.started&&!qualityChecked){frameAcc+=rawDt;frameN++;
     if(frameN>=90){qualityChecked=true;
       if(frameAcc/frameN>.04&&renderer.getPixelRatio()>1){renderer.setPixelRatio(1);resize()}}}
-  if(state.started&&!state.mapOpen&&!state.dialogOpen)state.time+=dt;
+  if(state.started&&!state.mapOpen&&!state.dialogOpen&&!state.helpOpen)state.time+=dt;
 
   // Movement relative to camera.
   let ix=0,iz=0;
-  if(state.started&&!state.mapOpen&&!state.dialogOpen){
+  if(state.started&&!state.mapOpen&&!state.dialogOpen&&!state.helpOpen){
     if(keys.KeyW||keys.ArrowUp)iz+=1;if(keys.KeyS||keys.ArrowDown)iz-=1;
     if(keys.KeyA||keys.ArrowLeft)ix-=1;if(keys.KeyD||keys.ArrowRight)ix+=1;
   }
@@ -381,20 +385,24 @@ function frame(){
     d.visible=state.started&&Math.hypot(obj.x-player.x,obj.z-player.z)>18;
   });
   const dist=Math.round(Math.hypot(obj.x-player.x,obj.z-player.z));
-  $('quest-dist').textContent=state.quest===4?'✦ Free roam':`◆ ${dist} m — follow the amber route`;
-  const hit=state.started?nearestInteract():null;
-  const prompt=$('prompt');
-  if(hit&&!state.dialogOpen){prompt.textContent=hit.label;prompt.classList.remove('hidden')}
-  else if(state.started&&!state.riding&&Math.hypot(player.x-stagPos.x,player.z-stagPos.z)<8){
-    prompt.textContent='F — Ride the ember stag';prompt.classList.remove('hidden')}
-  else prompt.classList.add('hidden');
+  const distText=state.quest===4?'✦ Free roam':`◆ ${dist} m — follow the amber route`;
+  if(distText!==frame.lastDist){frame.lastDist=distText;$('quest-dist').textContent=distText}
+  const hit=state.started&&!state.helpOpen?nearestInteract():null;
+  const promptText=hit&&!state.dialogOpen?hit.label
+    :(state.started&&!state.helpOpen&&!state.riding&&Math.hypot(player.x-stagPos.x,player.z-stagPos.z)<8
+      ?'F — Ride the ember stag':'');
+  if(promptText!==frame.lastPrompt){frame.lastPrompt=promptText;
+    const prompt=$('prompt');prompt.textContent=promptText;
+    prompt.classList.toggle('hidden',!promptText)}
 
   // Compass strip.
   const dirs=['N','NE','E','SE','S','SW','W','NW'];
   const strip=dirs.concat(dirs,dirs).map(d=>`<span style="display:inline-block;width:74px;text-align:center">${d}</span>`).join('');
   if(!$('compass-strip').innerHTML)$('compass-strip').innerHTML=strip;
   const headingDeg=(180-camYaw*180/Math.PI%360+360)%360;
-  $('compass-strip').style.left=`${150-74*8-headingDeg/45*74}px`;
+  const compassLeft=Math.round(150-74*8-headingDeg/45*74);
+  if(compassLeft!==frame.lastCompass){frame.lastCompass=compassLeft;
+    $('compass-strip').style.left=compassLeft+'px'}
 
   mapTimer-=dt;
   if(state.started&&mapTimer<0){drawMap($('minimap'),player,obj,state.discovered);mapTimer=.16}
