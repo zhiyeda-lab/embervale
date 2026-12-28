@@ -21,7 +21,12 @@ function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWi
 addEventListener('resize',resize);resize();
 
 const refs=buildWorld(scene);
-const pilgrim=buildPilgrim();scene.add(pilgrim.group);
+const pilgrim=buildPilgrim();pilgrim.group.scale.setScalar(1.18);scene.add(pilgrim.group);
+// Hero marker: gold ground ring + soft glow so the pilgrim reads at a glance.
+const heroRing=new THREE.Mesh(new THREE.TorusGeometry(1.55,.09,10,40),
+  new THREE.MeshBasicMaterial({color:0xffc95e,transparent:true,opacity:.9}));
+heroRing.rotation.x=Math.PI/2;scene.add(heroRing);
+const heroGlow=makeGlow(0xffb84d,6.5,.4);scene.add(heroGlow);
 const stag=buildStag();scene.add(stag.group);
 
 // Villagers with home spots and gentle wandering.
@@ -126,7 +131,7 @@ const state={
 };
 const player={x:-98,z:72,y:0,vy:0,heading:Math.PI,speed:0,grounded:true};
 const stagPos={x:-92,z:70,heading:Math.PI-.4};
-let camYaw=Math.PI,camPitch=.34,camDist=17;
+let camYaw=Math.PI,camPitch=.15,camDist=8;
 let jumpBuffer=0,coyote=0,camBlend=0,landDip=0,frameAcc=0,frameN=0,qualityChecked=false;
 const keys={};
 addEventListener('keydown',e=>{
@@ -150,7 +155,7 @@ addEventListener('pointermove',e=>{
   camYaw-=(e.clientX-lastX)*.005;camPitch=Math.max(.06,Math.min(1.15,camPitch+(e.clientY-lastY)*.004));
   lastX=e.clientX;lastY=e.clientY;
 });
-canvas.addEventListener('wheel',e=>{camDist=Math.max(9,Math.min(30,camDist+e.deltaY*.02))});
+canvas.addEventListener('wheel',e=>{camDist=Math.max(5.5,Math.min(24,camDist+e.deltaY*.02))});
 
 function objective(){
   if(state.quest===1){const s=refs.shards.find(s=>!s.taken);return s?{x:s.x,z:s.z}:QUESTS[1]}
@@ -230,8 +235,11 @@ function toggleRide(){
 function start(){
   if(state.started)return;state.started=true;camBlend=0;startAudio();
   $('title').classList.add('hidden');
-  for(const id of['hud','quest','minimap-wrap','controls'])$(id).classList.remove('hidden');
-  refreshQuest();toast('⌖ Embervale Village — speak with Elder Mara by the well',4200);
+  for(const id of['hud','quest','minimap-wrap','controls','objective-pill'])$(id).classList.remove('hidden');
+  refreshQuest();showBanner('Speak with Elder Mara','Follow the ◆ pillar and amber route — she waits by the village well');
+  const steps=[[3500,'WASD move · drag mouse to look · Shift run · Space jump'],
+    [9000,'E talk / interact · F ride the stag · M map · H help']];
+  steps.forEach(([ms,msg])=>setTimeout(()=>{if(state.started&&state.quest===0)toast(msg,4200)},ms));
 }
 $('start').onclick=start;
 $('roam').onclick=()=>$('win').classList.add('hidden');
@@ -342,7 +350,10 @@ function frame(){
   animateStag(stag,state.riding?player.speed:0,t);
   pilgrim.group.position.set(player.x,state.riding?stagGround+3.35:player.y,player.z);
   pilgrim.group.rotation.y=player.heading;
-  animatePilgrim(pilgrim,player.speed,t,state.riding);
+  heroRing.position.set(player.x,(state.riding?stagGround:player.y)+.18,player.z);
+  heroRing.scale.setScalar(1+Math.sin(t*3.2)*.06);
+  heroGlow.position.set(player.x,player.y+2.6,player.z);
+  animatePilgrim(pilgrim,player.speed,t,state.riding,player.vy,player.grounded,dt);
 
   // Villagers wander around home.
   villagers.forEach(v=>{
@@ -386,7 +397,9 @@ function frame(){
   });
   const dist=Math.round(Math.hypot(obj.x-player.x,obj.z-player.z));
   const distText=state.quest===4?'✦ Free roam':`◆ ${dist} m — follow the amber route`;
-  if(distText!==frame.lastDist){frame.lastDist=distText;$('quest-dist').textContent=distText}
+  if(distText!==frame.lastDist){frame.lastDist=distText;$('quest-dist').textContent=distText;
+    $('objective-pill').textContent=state.quest===4?'✦ Free roam — explore Embervale'
+      :`◆ Next: ${QUESTS[state.quest].title} · ${dist} m`}
   const hit=state.started&&!state.helpOpen?nearestInteract():null;
   const promptText=hit&&!state.dialogOpen?hit.label
     :(state.started&&!state.helpOpen&&!state.riding&&Math.hypot(player.x-stagPos.x,player.z-stagPos.z)<8
@@ -427,19 +440,19 @@ function frame(){
     camera.fov+=(targetFov-camera.fov)*Math.min(1,dt*4);camera.updateProjectionMatrix();}
   // Camera: third-person orbit; cinematic postcard orbit on title screen,
   // blending into gameplay framing over ~1.8s after start.
-  const focus=new THREE.Vector3(player.x,(state.riding?stagGround+4.6:player.y+3.1-landDip),player.z);
+  const focus=new THREE.Vector3(player.x,(state.riding?stagGround+4.6:player.y+2.35-landDip),player.z);
   const camPos=new THREE.Vector3(
     focus.x-Math.sin(camYaw)*Math.cos(camPitch)*camDist,
     focus.y+Math.sin(camPitch)*camDist,
     focus.z-Math.cos(camYaw)*Math.cos(camPitch)*camDist);
   camPos.y=Math.max(camPos.y,surfaceHeight(camPos.x,camPos.z)+2.2);
   const lookTarget=new THREE.Vector3(
-    focus.x+Math.sin(camYaw)*7,focus.y+1.2,focus.z+Math.cos(camYaw)*7);
+    focus.x+Math.sin(camYaw)*2.2,focus.y+.35,focus.z+Math.cos(camYaw)*2.2);
   if(!state.started||camBlend<1){
     const a=t*.045+2.35;
     const cinePos=new THREE.Vector3(-98+Math.sin(a)*58,30+Math.sin(t*.11)*4,58+Math.cos(a)*58);
     const cineLook=new THREE.Vector3(-30,9,-16);
-    if(state.started)camBlend=Math.min(1,camBlend+dt/1.8);
+    if(state.started)camBlend=Math.min(1,camBlend+rawDt/1.8);
     const k=state.started?(camBlend*camBlend*(3-2*camBlend)):0;
     camera.position.lerpVectors(cinePos,camPos,k);
     camera.lookAt(cineLook.lerp(lookTarget,k));

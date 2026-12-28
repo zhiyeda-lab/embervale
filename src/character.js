@@ -7,9 +7,9 @@ function part(parent,geo,color,x,y,z){
 }
 export function buildPilgrim(){
   const g=new THREE.Group(),body=new THREE.Group();g.add(body);
-  const cloak=part(body,new THREE.ConeGeometry(1.08,2.55,16),0x38618c,0,1.52,0);
-  cloak.scale.z=.82;
-  const hem=part(body,new THREE.CylinderGeometry(1.1,1.22,.34,16,1,true),0x2f5273,0,.42,0);
+  const cloak=part(body,new THREE.ConeGeometry(.98,1.85,16,1,true),0x38618c,0,1.95,-.14);
+  cloak.scale.z=.8;cloak.material.side=THREE.DoubleSide;
+  const hem=part(body,new THREE.CylinderGeometry(1.0,1.12,.3,16,1,true),0x2f5273,0,1.08,-.14);
   hem.scale.z=.82;hem.material.side=THREE.DoubleSide;
   const capelet=part(body,new THREE.ConeGeometry(.92,.95,16),0x466f96,0,2.42,0);capelet.scale.z=.85;
   part(body,new THREE.TorusGeometry(.72,.1,8,20),0xd9a441,0,1.78,0).rotation.x=Math.PI/2; // belt trim
@@ -45,46 +45,106 @@ export function buildPilgrim(){
   part(body,new THREE.CylinderGeometry(.14,.11,.24,10),0xb06a42,-.55,1.52,-.82);
   const armL=new THREE.Group(),armR=new THREE.Group();
   armL.position.set(-.78,2.45,0);armR.position.set(.78,2.45,0);body.add(armL,armR);
+  const elbows={};
   for(const [arm,sx] of [[armL,-1],[armR,1]]){
     part(arm,new THREE.SphereGeometry(.3,12,10),0x466f96,0,-.05,0);              // shoulder pad
-    part(arm,new THREE.CylinderGeometry(.17,.21,1.3,9),0x2f5273,0,-.62,0);
-    part(arm,new THREE.CylinderGeometry(.24,.26,.3,10),0xd9a441,0,-1.12,0);      // cuff
-    part(arm,new THREE.SphereGeometry(.2,10,8),0xf0c8a0,0,-1.36,0);
+    part(arm,new THREE.CylinderGeometry(.16,.19,.68,9),0x2f5273,0,-.34,0);       // upper arm
+    const elbow=new THREE.Group();elbow.position.set(0,-.68,0);arm.add(elbow);
+    part(elbow,new THREE.SphereGeometry(.16,10,8),0x38618c,0,0,0);               // elbow joint
+    part(elbow,new THREE.CylinderGeometry(.14,.17,.62,9),0x2f5273,0,-.3,0);       // forearm
+    part(elbow,new THREE.CylinderGeometry(.22,.24,.28,10),0xd9a441,0,-.56,0);     // cuff
+    part(elbow,new THREE.SphereGeometry(.19,10,8),0xf0c8a0,0,-.78,0);            // hand
+    elbows[sx<0?'L':'R']=elbow;
   }
   // Staff with hook, bells and a glowing lantern in the right hand.
-  const staff=part(armR,new THREE.CylinderGeometry(.055,.075,3.25,8),0x5a3a24,.15,-.7,.25);
+  const staff=part(elbows.R,new THREE.CylinderGeometry(.055,.075,3.25,8),0x5a3a24,.15,-.02,.25);
   staff.rotation.x=.12;
-  const hook=part(armR,new THREE.TorusGeometry(.3,.055,7,14,Math.PI*1.25),0x5a3a24,.15,1.02,.42);
+  const hook=part(elbows.R,new THREE.TorusGeometry(.3,.055,7,14,Math.PI*1.25),0x5a3a24,.15,.34,.42);
   hook.rotation.z=2.4;
   for(let i=0;i<3;i++){const bell=new THREE.Mesh(new THREE.SphereGeometry(.1,9,7),
     mat(0xd9a441,{metalness:.6,roughness:.35}));
-    bell.position.set(.02+i*.16,.82-i*.05,.48);armR.add(bell)}
-  part(armR,new THREE.CylinderGeometry(.34,.38,.12,10),0x3a3630,.15,1.28,.42);
+    bell.position.set(.02+i*.16,.14-i*.05,.48);elbows.R.add(bell)}
+  part(elbows.R,new THREE.CylinderGeometry(.34,.38,.12,10),0x3a3630,.15,.6,.42);
   const lamp=new THREE.Mesh(new THREE.CylinderGeometry(.27,.31,.55,10),
     mat(0xffd98a,{emissive:0xff9d2e,emissiveIntensity:2.4}));
-  lamp.position.set(.15,.95,.42);armR.add(lamp);
-  part(armR,new THREE.ConeGeometry(.44,.34,10),0x3a3630,.15,1.42,.42);
-  part(armR,new THREE.CylinderGeometry(.36,.36,.1,10),0x3a3630,.15,.64,.42);
+  lamp.position.set(.15,.27,.42);elbows.R.add(lamp);
+  part(elbows.R,new THREE.ConeGeometry(.44,.34,10),0x3a3630,.15,.74,.42);
+  part(elbows.R,new THREE.CylinderGeometry(.36,.36,.1,10),0x3a3630,.15,-.04,.42);
   for(let i=0;i<4;i++){const a=i/4*6.28+.4;
-    part(armR,new THREE.BoxGeometry(.06,.58,.06),0x3a3630,.15+Math.cos(a)*.31,.95,.42+Math.sin(a)*.31)}
-  const glow=new THREE.PointLight(0xffb84d,14,17,1.8);glow.position.copy(lamp.position);armR.add(glow);
+    part(elbows.R,new THREE.BoxGeometry(.06,.58,.06),0x3a3630,.15+Math.cos(a)*.31,.27,.42+Math.sin(a)*.31)}
+  const glow=new THREE.PointLight(0xffb84d,14,17,1.8);glow.position.copy(lamp.position);elbows.R.add(glow);
   const legL=new THREE.Group(),legR=new THREE.Group();
-  legL.position.set(-.34,.95,0);legR.position.set(.34,.95,0);body.add(legL,legR);
-  for(const leg of[legL,legR]){
-    part(leg,new THREE.CylinderGeometry(.2,.23,.95,9),0x5a4632,0,-.45,0);
-    part(leg,new THREE.CylinderGeometry(.25,.27,.34,10),0x8a623f,0,-.72,0);       // leg wrap
-    part(leg,new THREE.CylinderGeometry(.24,.26,.3,10),0x3d2c1e,0,-.88,.02);      // boot cuff
-    part(leg,new THREE.BoxGeometry(.36,.2,.66),0x3d2c1e,0,-.95,.14);
-    part(leg,new THREE.BoxGeometry(.38,.1,.3),0x2c1f14,0,-1.02,-.08);            // heel
+  legL.position.set(-.34,1.02,0);legR.position.set(.34,1.02,0);body.add(legL,legR);
+  const knees={};
+  for(const [leg,sx] of [[legL,-1],[legR,1]]){
+    part(leg,new THREE.CylinderGeometry(.19,.22,.52,9),0x5a4632,0,-.26,0);        // thigh
+    const knee=new THREE.Group();knee.position.set(0,-.52,0);leg.add(knee);
+    part(knee,new THREE.SphereGeometry(.19,10,8),0x6b5138,0,0,0);                 // knee joint
+    part(knee,new THREE.CylinderGeometry(.16,.19,.44,9),0x5a4632,0,-.22,0);       // shin
+    part(knee,new THREE.CylinderGeometry(.23,.25,.3,10),0x8a623f,0,-.3,0);        // leg wrap
+    part(knee,new THREE.CylinderGeometry(.22,.24,.26,10),0x3d2c1e,0,-.46,.02);    // boot cuff
+    part(knee,new THREE.BoxGeometry(.36,.2,.66),0x3d2c1e,0,-.52,.14);             // boot
+    part(knee,new THREE.BoxGeometry(.38,.1,.3),0x2c1f14,0,-.59,-.08);             // heel
+    knees[sx<0?'L':'R']=knee;
   }
-  return {group:g,body,armL,armR,legL,legR,lamp};
+  // Cloak back panels + scarf tail: spring-lagged secondary motion.
+  const cloakPanels=[];
+  for(let i=-1;i<=1;i++){
+    const pivot=new THREE.Group();pivot.position.set(i*.42,2.55,-.62);body.add(pivot);
+    const panel=part(pivot,new THREE.BoxGeometry(.72,1.9,.07),i?0x2f5273:0x38618c,0,-.95,-.08);
+    panel.rotation.x=.1;cloakPanels.push(pivot);
+  }
+  return {group:g,body,armL,armR,legL,legR,lamp,elbows,knees,cloakPanels,scarfTail,phase:0,cloakVel:0,cloakAng:0};
 }
-export function animatePilgrim(p,speed,t,riding){
-  const swing=riding?0:Math.min(1,speed/9)*Math.sin(t*(speed>11?13:9))*.75;
-  p.armL.rotation.x=swing;p.armR.rotation.x=riding?-.5:-swing*.8;
-  p.legL.rotation.x=riding?-.9:-swing;p.legR.rotation.x=riding?-.9:swing;
-  p.body.position.y=riding?0:Math.abs(Math.sin(t*(speed>11?13:9)))*.12*Math.min(1,speed/6);
-  p.body.rotation.x=riding?.08:Math.min(.16,speed*.008);
+export function animatePilgrim(p,speed,t,riding,vy=0,grounded=true,dt=.016){
+  // Phase advances with distance so feet match ground speed (no skating).
+  const run=speed>10.5,amp=Math.min(1,speed/8);
+  p.phase+=dt*speed*(run?.62:.78);
+  const ph=p.phase,air=!grounded&&!riding;
+  const hipAmp=run?.73:.42,kneeAmp=run?1.35:.66;
+  const legSwing=s=>Math.sin(ph+s)*hipAmp*amp;
+  const kneeBend=s=>Math.pow(Math.max(0,Math.sin(ph+s+1.9)),1.4)*kneeAmp*amp+.06;
+  if(riding){
+    p.legL.rotation.x=p.legR.rotation.x=-.85;
+    p.knees.L.rotation.x=p.knees.R.rotation.x=1.15;
+    p.armL.rotation.x=-.45+Math.sin(t*7)*.06;p.armR.rotation.x=-.55;
+    p.elbows.L.rotation.x=-.7;p.elbows.R.rotation.x=-.45;
+    p.body.position.y=Math.abs(Math.sin(t*7))*.07;p.body.rotation.x=.1;p.body.rotation.z=0;
+  }else if(air){
+    const rise=vy>1;
+    p.legL.rotation.x=rise?-.55:-.25;p.legR.rotation.x=rise?.3:.45;
+    p.knees.L.rotation.x=rise?.9:.45;p.knees.R.rotation.x=rise?.35:.8;
+    p.armL.rotation.x=rise?-2.2:-1.1;p.armR.rotation.x=rise?-1.7:-.8;
+    p.elbows.L.rotation.x=-.5;p.elbows.R.rotation.x=-.35;
+    p.body.position.y=0;p.body.rotation.x=rise?-.06:.14;p.body.rotation.z=Math.sin(t*3)*.04;
+  }else if(speed>.4){
+    p.legL.rotation.x=legSwing(0);p.legR.rotation.x=legSwing(Math.PI);
+    p.knees.L.rotation.x=kneeBend(0);p.knees.R.rotation.x=kneeBend(Math.PI);
+    p.armL.rotation.x=-legSwing(0)*.85;p.armR.rotation.x=-legSwing(Math.PI)*.55-.18;
+    p.elbows.L.rotation.x=-(run?1.45:.5)-Math.max(0,Math.sin(ph))*.35*amp;
+    p.elbows.R.rotation.x=-.42-Math.max(0,Math.sin(ph+Math.PI))*.2*amp;
+    p.body.position.y=Math.abs(Math.sin(ph))*(run?.16:.09)*amp;
+    p.body.rotation.x=run?.21:.07+speed*.006;
+    p.body.rotation.z=Math.sin(ph)*.045*amp;
+    p.body.rotation.y=Math.sin(ph)*.07*amp;
+  }else{
+    const br=Math.sin(t*1.5);
+    p.legL.rotation.x=p.legR.rotation.x=0;
+    p.knees.L.rotation.x=p.knees.R.rotation.x=.05;
+    p.armL.rotation.x=Math.sin(t*1.5)*.05;p.armR.rotation.x=-.16+Math.sin(t*1.5+1)*.04;
+    p.elbows.L.rotation.x=-.22+br*.06;p.elbows.R.rotation.x=-.4;
+    p.body.position.y=br*.025;p.body.rotation.x=.02+br*.012;
+    p.body.rotation.z=Math.sin(t*.45)*.02;p.body.rotation.y=Math.sin(t*.3)*.05;
+  }
+  // Cloak + scarf spring: lag behind speed/air, overshoot on stops.
+  const target=Math.min(.85,speed*.045)+(air?.45:0);
+  p.cloakVel+=((target-p.cloakAng)*38-p.cloakVel*7)*dt;
+  p.cloakAng+=p.cloakVel*dt;
+  p.cloakPanels.forEach((panel,i)=>{
+    panel.rotation.x=p.cloakAng+Math.sin(t*3.1+i*1.3)*.05*(1+speed*.12);
+    panel.rotation.z=Math.sin(t*2.3+i*2.1)*.05*(1+speed*.1);
+  });
+  p.scarfTail.rotation.x=.12+p.cloakAng*.8+Math.sin(t*4.2)*.08*(1+speed*.15);
 }
 export function buildStag(){
   const g=new THREE.Group(),body=new THREE.Group();body.position.y=2.15;g.add(body);
