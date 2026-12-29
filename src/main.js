@@ -50,7 +50,7 @@ function makeBlob(r){const m=new THREE.Mesh(new THREE.CircleGeometry(r,20),
   m.rotation.x=-Math.PI/2;m.renderOrder=1;scene.add(m);return m}
 const playerBlob=makeBlob(1.85),stagBlob=makeBlob(3.2);
 const heroRing=new THREE.Mesh(new THREE.TorusGeometry(1.55,.09,10,40),
-  new THREE.MeshBasicMaterial({color:0xffc95e,transparent:true,opacity:.9}));
+  new THREE.MeshBasicMaterial({color:0xffc95e,map:facetTex(),transparent:true,opacity:.9}));
 heroRing.rotation.x=Math.PI/2;scene.add(heroRing);
 const heroGlow=makeGlow(0xffb84d,6.5,.4);scene.add(heroGlow);
 const stag=buildStag();scene.add(stag.group);
@@ -64,11 +64,63 @@ const villagers=[
   {name:'Wren, Grove Keeper',x:-66,z:-44,home:[-66,-44],wander:[2.2,2],dialog:'keeper'},
   {name:'Old Boro',x:26,z:-62,home:[26,-62],wander:[1.2,1.1],dialog:'miller'},
   {name:'Pip',x:-86,z:60,home:[-86,60],wander:[1.5,1.3],dialog:'elderLater'},
-].map((v,i)=>{const mesh=buildVillager(i);scene.add(mesh);return {...v,mesh,phase:i*1.7,blob:makeBlob(1.55)}});
+].map((v,i)=>{const mesh=buildVillager(i);scene.add(mesh);return {...v,mesh,phase:i*1.7,heading:v.fixed?2.8:0,walkPhase:0,blob:makeBlob(1.55)}});
+// Prompts must not appear through walls. Targets standing inside their own
+// collider (a beacon brazier or the tower door) are exempt for that collider.
+function sightBlocked(px,pz,py,tx,tz){
+  const dx=tx-px,dz=tz-pz,len2=dx*dx+dz*dz;if(len2<1e-6)return false;
+  for(const c of colliders){
+    if(c.camera===false||c.solid===false)continue;
+    if(Math.hypot(tx-c.x,tz-c.z)<c.r+.9)continue;
+    const u=Math.max(0,Math.min(1,((c.x-px)*dx+(c.z-pz)*dz)/len2));
+    const x=px+dx*u,z=pz+dz*u;
+    if(Math.hypot(x-c.x,z-c.z)>c.r-.12)continue;
+    const top=c.yMax!==undefined?c.yMax:(c.h!==undefined?groundHeight(c.x,c.z)+c.h:1e9);
+    const bottom=c.yMin!==undefined?c.yMin:-1e9;
+    if(py+1.4<bottom||py+1.4>top)continue;
+    return true;
+  }
+  return false;
+}
+// The stag is a long animal, not a fat circle. These dimensions describe
+// the collision hull from tail to antlers (metres in stag-local space).
+const STAG_RADIUS=1.15,STAG_BACK=-2.35,STAG_FRONT=3.25,STAG_SEAT_Y=2.62;
+const STAG_SAMPLES=[-2.35,-1.2,0,1.2,2.4,3.25];
+function closestOnSegment(px,pz,sx,sz,heading,back,front){
+  const fx=Math.sin(heading),fz=Math.cos(heading);
+  const along=Math.max(back,Math.min(front,(px-sx)*fx+(pz-sz)*fz));
+  return [sx+fx*along,sz+fz*along];
+}
+// Push the moving centre out of a capsule-like obstacle.
+function pushOutOfCapsule(mover,ox,oz,obstacleRadius,sx,sz,heading,back,front,radius){
+  // Closest point of the stag's long axis to the obstacle centre.
+  const q=closestOnSegment(ox,oz,sx,sz,heading,back,front);
+  let dx=q[0]-ox,dz=q[1]-oz,d=Math.hypot(dx,dz),need=radius+obstacleRadius;
+  if(d>=need)return;
+  if(d<1e-5){dx=Math.cos(heading);dz=-Math.sin(heading);d=1}
+  const push=(need-Math.hypot(q[0]-ox,q[1]-oz))/d;
+  mover.x+=dx/d*push;mover.z+=dz/d*push;
+}
+// Push a circle out of the stag's own body capsule.
+function pushOutOfStag(c,cr,sx,sz,heading,radius){
+  const q=closestOnSegment(c.x,c.z,sx,sz,heading,STAG_BACK,STAG_FRONT);
+  let dx=c.x-q[0],dz=c.z-q[1],d=Math.hypot(dx,dz),need=radius+cr;
+  if(d>=need)return;
+  if(d<1e-5){dx=Math.cos(heading);dz=-Math.sin(heading);d=1}
+  c.x=q[0]+dx/d*need;c.z=q[1]+dz/d*need;
+}
 
 // Objective beacon: a pillar of light plus floating marker.
+function pillarTex(){const c=document.createElement('canvas');c.width=64;c.height=256;const g=c.getContext('2d');
+  const gr=g.createLinearGradient(0,256,0,0);
+  gr.addColorStop(0,'rgba(255,255,255,.95)');gr.addColorStop(.25,'rgba(255,232,180,.6)');
+  gr.addColorStop(.8,'rgba(255,214,140,.16)');gr.addColorStop(1,'rgba(255,214,140,0)');
+  g.fillStyle=gr;g.fillRect(0,0,64,256);
+  for(let i=0;i<16;i++){const x=Math.random()*64;g.strokeStyle='rgba(255,255,255,'+(.08+Math.random()*.18)+')';
+    g.lineWidth=1+Math.random()*3;g.beginPath();g.moveTo(x,256);g.lineTo(x+(Math.random()-.5)*8,0);g.stroke()}
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t}
 const pillar=new THREE.Mesh(new THREE.CylinderGeometry(1.1,2.2,70,14,1,true),
-  new THREE.MeshBasicMaterial({color:0xffb84d,transparent:true,opacity:.34,side:THREE.DoubleSide,depthWrite:false}));
+  new THREE.MeshBasicMaterial({color:0xffb84d,map:pillarTex(),transparent:true,opacity:.34,side:THREE.DoubleSide,depthWrite:false}));
 scene.add(pillar);
 const marker=new THREE.Mesh(new THREE.OctahedronGeometry(1),
   new THREE.MeshStandardMaterial({color:0xffca6a,map:facetTex(),emissive:0xff8c1a,emissiveMap:facetTex(),emissiveIntensity:2}));
@@ -156,7 +208,7 @@ function pumpBanner(){
 const state={
   started:false,quest:0,shards:0,stones:0,discovered:new Set(['village']),
   riding:false,mapOpen:false,dialogOpen:false,helpOpen:false,won:false,time:0,
-  rideBlend:1,mountFromX:0,mountFromZ:0,visualY:0,guideUntil:0,inWater:false,waterToastAt:-99,
+  rideBlend:1,mountFromX:0,mountFromZ:0,mountFromY:0,visualY:0,guideUntil:0,inWater:false,waterToastAt:-99,
 };
 const player={x:-98,z:72,y:0,vy:0,heading:Math.PI,speed:0,grounded:true};
 const stagPos={x:-92,z:70,heading:Math.PI-.4};
@@ -165,7 +217,16 @@ let camYaw=Math.PI,camPitch=.15,camDist=8;
 let camFocusY=null,camZoom=1,camOcclusion=1;
 const vFocus=new THREE.Vector3(),vCamPos=new THREE.Vector3(),vLook=new THREE.Vector3(),
   vCinePos=new THREE.Vector3(),vCineLook=new THREE.Vector3(),vProject=new THREE.Vector3();
-let jumpBuffer=0,coyote=0,camBlend=0,landDip=0,frameAcc=0,frameN=0,qualityChecked=false;
+let jumpBuffer=0,coyote=0,camBlend=0,landDip=0,frameAcc=0,frameN=0,qualityChecked=false,stagPitch=0,stagRoll=0;
+const vSeat=new THREE.Vector3();
+function poseStag(refY,dt){
+  const fx=Math.sin(stagPos.heading),fz=Math.cos(stagPos.heading),rx=Math.cos(stagPos.heading),rz=-Math.sin(stagPos.heading);
+  const yF=surfaceHeight(stagPos.x+fx*1.3,stagPos.z+fz*1.3,refY),yB=surfaceHeight(stagPos.x-fx*1.3,stagPos.z-fz*1.3,refY);
+  const yR=surfaceHeight(stagPos.x+rx*.62,stagPos.z+rz*.62,refY),yL=surfaceHeight(stagPos.x-rx*.62,stagPos.z-rz*.62,refY);
+  stagPitch=damp(stagPitch,Math.max(-.32,Math.min(.32,-Math.atan2(yF-yB,2.6))),10,dt);
+  stagRoll=damp(stagRoll,Math.max(-.22,Math.min(.22,Math.atan2(yR-yL,1.24))),10,dt);
+  stag.group.rotation.order='YXZ';stag.group.rotation.set(stagPitch,stagPos.heading,stagRoll);
+}
 const damp=(cur,target,rate,dt)=>cur+(target-cur)*(1-Math.exp(-rate*dt));
 const smooth01=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)};
 // How far the camera can sit behind the focus before terrain or a solid
@@ -175,7 +236,7 @@ function cameraClearance(fx,fy,fz,dx,dy,dz,maxDist){
   let safe=maxDist;
   for(let i=1;i<=16;i++){
     const d=maxDist*i/16,x=fx+dx*d,y=fy+dy*d,z=fz+dz*d;
-    if(y<surfaceHeight(x,z,y+2)+.5){safe=Math.min(safe,Math.max(2.2,d-.8));break}
+    if(y<surfaceHeight(x,z,y+2)+.5){safe=Math.min(safe,Math.max(.8,d-.8));break}
   }
   const a=dx*dx+dz*dz;
   if(a<1e-5)return safe;
@@ -190,12 +251,15 @@ function cameraClearance(fx,fy,fz,dx,dy,dz,maxDist){
     const hit=(-b-Math.sqrt(disc))/(2*a);
     if(hit<0||hit>safe)continue;
     const y=fy+dy*hit;
-    if(y>bottom-.4&&y<top+.5)safe=Math.min(safe,Math.max(2.2,hit-.4));
+    if(y>bottom-.4&&y<top+.5)safe=Math.min(safe,Math.max(.6,hit-.25));
   }
   return safe;
 }
 const keys={};
-window.__ember={player,state,keys}; // acceptance/debug hook, read-only use
+window.__ember={player,state,keys,stagPos,stag,pilgrim,villagers,colliders,camera,scene,refs,
+  height:{ground:groundHeight,surface:surfaceHeight,bridge:bridgeHeight},
+  view:{get yaw(){return camYaw},set yaw(v){camYaw=v},get pitch(){return camPitch},set pitch(v){camPitch=v},
+    get dist(){return camDist},set dist(v){camDist=v}}}; // acceptance/debug hook
 addEventListener('keydown',e=>{
   if(e.repeat)return; // a late repeat after keyup must not re-stick a key
   keys[e.code]=true;
@@ -207,7 +271,8 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyM'&&!state.helpOpen)toggleMap();
   if(e.code==='Escape'&&state.mapOpen)toggleMap();
   if(e.code==='KeyE')interact();
-  if(e.code==='KeyF')toggleRide();
+  if(e.code==='KeyF'&&!state.dialogOpen&&!state.mapOpen&&!state.helpOpen)toggleRide();
+  if(e.code==='KeyN'){const muted=toggleMute();toast(muted?'Sound off':'Sound on')}
 });
 addEventListener('keyup',e=>keys[e.code]=false);
 addEventListener('blur',()=>{for(const k in keys)keys[k]=false}); // never leave a stuck key driving the pilgrim
@@ -244,9 +309,9 @@ let toastTimer=0;
 function toast(html,ms=3400){const t=$('toast');t.innerHTML=html;t.classList.remove('hidden');
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.add('hidden'),ms)}
 // Compact first-minutes guide: who you are, where to go, which key to press.
-function guide(go,keysText,seconds=13){
+function guide(go,keysText,seconds=0){
   $('guide-go').textContent=go;$('guide-keys').textContent=keysText;
-  $('guide').classList.remove('hidden');state.guideUntil=state.time+seconds;
+  $('guide').classList.remove('hidden');state.guideUntil=seconds?state.time+seconds:0;
 }
 function guideForQuest(){
   if(state.quest===0)guide('Go to Elder Mara by the village well.','WASD move · E talk when close');
@@ -265,21 +330,21 @@ function toggleHelp(){
 }
 function toggleMap(){
   state.mapOpen=!state.mapOpen;$('map').classList.toggle('hidden',!state.mapOpen);
-  if(state.mapOpen)drawMap($('bigmap'),player,objective(),state.discovered,true);
+  if(state.mapOpen)drawMap($('bigmap'),player,objective(),state.discovered,true,stagPos);
 }
 // Reused result object: this runs every frame, so it allocates nothing.
 const hitSpot={kind:'',x:0,z:0,label:'',v:null,b:null};
 function nearestInteract(){
-  let bd=12,found=false; // prompts appear a little earlier, before the player feels lost
+  let bd=7,found=false; // the prompt and the E action share one exact range
   for(const v of villagers){const d=Math.hypot(player.x-v.x,player.z-v.z);
-    if(d<bd){bd=d;found=true;hitSpot.kind='npc';hitSpot.x=v.x;hitSpot.z=v.z;
+    if(d<bd&&!sightBlocked(player.x,player.z,player.y,v.x,v.z)){bd=d;found=true;hitSpot.kind='npc';hitSpot.x=v.x;hitSpot.z=v.z;
       hitSpot.label=`E — Talk to ${v.name}`;hitSpot.v=v;hitSpot.b=null}}
   if(state.quest===2)for(const b of refs.beacons){if(b.lit)continue;
     const d=Math.hypot(player.x-b.x,player.z-b.z);
-    if(d<bd){bd=d;found=true;hitSpot.kind='beacon';hitSpot.x=b.x;hitSpot.z=b.z;
+    if(d<bd&&!sightBlocked(player.x,player.z,player.y,b.x,b.z)){bd=d;found=true;hitSpot.kind='beacon';hitSpot.x=b.x;hitSpot.z=b.z;
       hitSpot.label=`E — Light the ${b.name}`;hitSpot.v=null;hitSpot.b=b}}
   if(state.quest===3){const d=Math.hypot(player.x-58,player.z+120);
-    if(d<bd){found=true;hitSpot.kind='bell';hitSpot.x=58;hitSpot.z=-120;
+    if(d<bd&&!sightBlocked(player.x,player.z,player.y,58,-120)){found=true;hitSpot.kind='bell';hitSpot.x=58;hitSpot.z=-120;
       hitSpot.label='E — Ring the Sunken Bell';hitSpot.v=null;hitSpot.b=null}}
   return found?hitSpot:null;
 }
@@ -294,7 +359,7 @@ function interact(){
   }
   if(hit.kind==='beacon'){
     hit.b.lit=true;hit.b.flame.material=new THREE.MeshStandardMaterial({
-      color:0xffa63d,emissive:0xff6b1a,emissiveIntensity:2.4,transparent:true,opacity:.95});
+      color:0xffa63d,map:getGlowTex(),emissive:0xff6b1a,emissiveMap:getGlowTex(),emissiveIntensity:2.4,transparent:true,opacity:.95});
     hit.b.beam.material.opacity=.3;sfx.beacon();
     const lit=refs.beacons.filter(b=>b.lit).length;
     burst(hit.b.x,groundHeight(hit.b.x,hit.b.z)+7.5,hit.b.z,0xffa63d,70,7);
@@ -315,27 +380,29 @@ function interact(){
 function blockedAt(x,z,y){
   if(groundHeight(x,z)<WATER_LEVEL-.2)return true;
   for(const c of colliders){
-    if(c.yMax!==undefined&&y>c.yMax)continue;
-    if(c.yMin!==undefined&&y<c.yMin)continue;
+    if(c.solid===false||(c.yMax!==undefined&&y>c.yMax)||(c.yMin!==undefined&&y<c.yMin))continue;
     if(Math.hypot(x-c.x,z-c.z)<c.r+.9)return true;
   }
   for(const v of villagers)if(Math.hypot(x-v.x,z-v.z)<2)return true;
   return false;
 }
-const DISMOUNT_OFFSETS=[[3,0],[-3,0],[0,3],[0,-3],[2.2,2.2],[-2.2,2.2],[2.2,-2.2],[-2.2,-2.2]];
+// [side, forward] candidates relative to the stag heading.
+const DISMOUNT_OFFSETS=[[2.3,0],[-2.3,0],[0,4.4],[0,-3.6],[1.8,3.2],[-1.8,3.2],[1.8,-2.9],[-1.8,-2.9]];
 function toggleRide(){
   if(state.riding){
     // Step down beside the stag, never into a wall, a villager or the lake.
     const y=stag.group.position.y;
-    let spot=DISMOUNT_OFFSETS.find(o=>!blockedAt(stagPos.x+o[0],stagPos.z+o[1],y));
-    if(!spot)spot=DISMOUNT_OFFSETS[0];
-    state.riding=false;state.rideBlend=1;state.visualY=2.62;
+    const fx=Math.sin(stagPos.heading),fz=Math.cos(stagPos.heading),rx=Math.cos(stagPos.heading),rz=-Math.sin(stagPos.heading);
+    const spot=DISMOUNT_OFFSETS.map(o=>[rx*o[0]+fx*o[1],rz*o[0]+fz*o[1]])
+      .find(o=>!blockedAt(stagPos.x+o[0],stagPos.z+o[1],y));
+    if(!spot){toast('No room to dismount here. Move into the open first.');return}
+    state.riding=false;state.rideBlend=1;state.visualY=STAG_SEAT_Y;
     player.x=stagPos.x+spot[0];player.z=stagPos.z+spot[1];
     player.y=surfaceHeight(player.x,player.z,y);player.vy=0;player.grounded=true;player.speed=0;
     toast('You dismount. The stag waits here.');return}
   if(Math.hypot(player.x-stagPos.x,player.z-stagPos.z)<8){
     // Blend the pilgrim up into the saddle instead of teleporting.
-    state.riding=true;state.rideBlend=0;state.mountFromX=player.x;state.mountFromZ=player.z;
+    state.riding=true;state.rideBlend=0;state.mountFromX=player.x;state.mountFromZ=player.z;state.mountFromY=player.y;
     player.heading=stagPos.heading;sfx.mount();
     toast('🦌 Riding the ember stag — Shift to gallop, F to dismount');
   }else toast('The stag is not nearby. Look for 🦌 on your route.');
@@ -368,7 +435,7 @@ if(shot){
     camYaw=spots.yaw;camPitch=spots.pitch;camDist=spots.dist;
     state.quest=spots.quest;state.shards=spots.shards||0;
     if(spots.beacons)refs.beacons.forEach(b=>{b.lit=true;
-      b.flame.material=new THREE.MeshStandardMaterial({color:0xffa63d,emissive:0xff6b1a,emissiveIntensity:2.4});
+      b.flame.material=new THREE.MeshStandardMaterial({color:0xffa63d,map:getGlowTex(),emissive:0xff6b1a,emissiveMap:getGlowTex(),emissiveIntensity:2.4});
       b.beam.material.opacity=.3});
     if(spots.ride){state.riding=true;stagPos.x=player.x;stagPos.z=player.z;stagPos.heading=player.heading}
     else{stagPos.x=player.x+5;stagPos.z=player.z+3}
@@ -437,31 +504,53 @@ function frame(){
     {const dx=player.x-objNow.x,dz=player.z-objNow.z,d=Math.hypot(dx,dz);
      if(d<2.3&&d>.01){player.x=objNow.x+dx/d*2.3;player.z=objNow.z+dz/d*2.3}}
     for(const c of colliders){
-      if(c.yMax!==undefined&&player.y>c.yMax)continue;
+      if(c.solid===false||(c.yMax!==undefined&&player.y>c.yMax))continue;
       if(c.yMin!==undefined&&player.y<c.yMin)continue;
       const dx=player.x-c.x,dz=player.z-c.z,d=Math.hypot(dx,dz);
-      if(d<c.r&&d>.01){player.x=c.x+dx/d*c.r;player.z=c.z+dz/d*c.r}
+      if(state.riding){
+        // Resolve the whole stag hull, so antlers, chest and tail cannot
+        // sweep through trees, walls, lamps or the tower while turning.
+        const beforeX=player.x,beforeZ=player.z;
+        pushOutOfCapsule(player,c.x,c.z,c.r,player.x,player.z,player.heading,STAG_BACK,STAG_FRONT,STAG_RADIUS);
+        if(player.x!==beforeX||player.z!==beforeZ){
+          const moved=Math.hypot(player.x-beforeX,player.z-beforeZ);
+          player.speed*=Math.max(0,1-moved/Math.max(.001,player.speed*dt))}
+      }else if(d<c.r+.9&&d>.01){player.x=c.x+dx/d*(c.r+.9);player.z=c.z+dz/d*(c.r+.9)}
     }
     // Bridge guard rails: the rail colliders are circles centred on the deck
     // edge, so a walker on the very edge could be pushed outward and dropped
     // into the lake. On the deck, clamp to the rail line instead.
-    if(player.x>=-32&&player.x<=86){
-      const bf=Math.max(0,Math.min(1,(player.x-16)/54)),
-        zc=(player.x>=16&&player.x<=70)?58-Math.sin(bf*Math.PI)*3.5:58,dz=player.z-zc;
-      if(onBridge&&player.grounded&&Math.abs(dz)<6){
-        const bY=surfaceHeight(player.x,zc,player.y);
-        if(player.y>bY-1.2&&Math.abs(dz)>2.15)player.z=zc+(dz>0?2.15:-2.15);
+    if(state.riding?player.x>=-34.3&&player.x<=87.3:player.x>=-32&&player.x<=86){
+      // Keep every part of the animal inside the rail line. The old clamp
+      // used only the stag centre and a formula, so a turned head or tail
+      // could still pass through the rails on the curved deck.
+      const samples=state.riding?STAG_SAMPLES:[0],fx=Math.sin(player.heading),fz=Math.cos(player.heading);
+      const cx=Math.max(-32,Math.min(86,player.x)),cy=bridgeHeight(cx,58);
+      if(onBridge&&player.grounded&&cy!==null&&Math.abs(player.z-58)<8&&player.y>cy-1.2){
+        let over=0,side=0;
+        for(const off of samples){
+          const x=player.x+fx*off;if(x<-32||x>86)continue;
+          const bf=Math.max(0,Math.min(1,(x-16)/54));
+          const zc=(x>=16&&x<=70)?58-Math.sin(bf*Math.PI)*3.5:58,dz=player.z+fz*off-zc;
+          const lim=state.riding?2.55:2.95;
+          if(Math.abs(dz)-lim>over){over=Math.abs(dz)-lim;side=dz>0?1:-1}
+        }
+        if(over>0)player.z-=side*over;
       }
     }
-    // Villagers and the (unridden) stag are solid too.
-    for(const v of villagers){
-      const dx=player.x-v.x,dz=player.z-v.z,d=Math.hypot(dx,dz);
-      if(d<1.05&&d>.01){player.x=v.x+dx/d*1.05;player.z=v.z+dz/d*1.05}
-    }
-    if(!state.riding){
-      const dx=player.x-stagPos.x,dz=player.z-stagPos.z,d=Math.hypot(dx,dz);
-      if(d<1.7&&d>.01){player.x=stagPos.x+dx/d*1.7;player.z=stagPos.z+dz/d*1.7}
-    }
+  }
+  // Villagers are solid for both the pilgrim and the full stag hull.
+  for(const v of villagers){
+    const dx=player.x-v.x,dz=player.z-v.z,d=Math.hypot(dx,dz);
+    if(state.riding)pushOutOfCapsule(player,v.x,v.z,.9,player.x,player.z,player.heading,STAG_BACK,STAG_FRONT,STAG_RADIUS);
+    else if(d<1.45&&d>.01){player.x=v.x+dx/d*1.45;player.z=v.z+dz/d*1.45}
+  }
+  // An unmounted stag is a long solid body, not a point with a 1.7 m disc.
+  if(!state.riding)pushOutOfStag(player,.55,stagPos.x,stagPos.z,stagPos.heading,STAG_RADIUS);
+  if(state.riding){
+    const fx=Math.sin(player.heading),fz=Math.cos(player.heading),rim=WORLD_R-8;
+    for(const off of STAG_SAMPLES){const x=player.x+fx*off,z=player.z+fz*off,d=Math.hypot(x,z);
+      if(d>rim){player.x-=x/d*(d-rim);player.z-=z/d*(d-rim)}}
   }
   const ground=surfaceHeight(player.x,player.z,player.y);
   const wasGrounded=player.grounded;
@@ -487,18 +576,26 @@ function frame(){
   }else if(state.riding){stagPos.x=player.x;stagPos.z=player.z;stagPos.heading=player.heading}
   const stagGround=surfaceHeight(stagPos.x,stagPos.z,state.riding?player.y:stag.group.position.y);
   stag.group.position.set(stagPos.x,stagGround,stagPos.z);
-  stag.group.rotation.y=stagPos.heading;
+  poseStag(state.riding?player.y:stag.group.position.y,dt);
   const seated=state.riding&&state.rideBlend>=1;
   animateStag(stag,seated?player.speed:0,t,dt);
   state.visualY=Math.max(0,state.visualY-dt*14); // dismount drop, visual only
-  pilgrim.group.position.set(player.x,
-    state.riding?stagGround+2.62*smooth01(state.rideBlend):player.y+state.visualY,player.z);
-  pilgrim.group.rotation.y=player.heading;
+  pilgrim.group.rotation.order='YXZ';
+  if(state.riding){
+    vSeat.set(0,STAG_SEAT_Y,0).applyEuler(stag.group.rotation).add(stag.group.position);
+    const e=smooth01(state.rideBlend);
+    pilgrim.group.position.set(state.mountFromX+(vSeat.x-state.mountFromX)*e,
+      state.mountFromY+(vSeat.y-state.mountFromY)*e,state.mountFromZ+(vSeat.z-state.mountFromZ)*e);
+    pilgrim.group.rotation.set(stagPitch*e,player.heading,stagRoll*e);
+  }else{
+    pilgrim.group.position.set(player.x,player.y+state.visualY,player.z);
+    pilgrim.group.rotation.set(0,player.heading,0);
+  }
   heroRing.position.set(player.x,(state.riding?stagGround:player.y)+.18,player.z);
   heroRing.scale.setScalar(1+Math.sin(t*3.2)*.06);
-  heroGlow.position.set(player.x,(state.riding?stagGround+3.2:player.y+2.6),player.z);
+  heroRing.visible=!state.riding;heroGlow.position.set(player.x,(state.riding?stagGround+4.7:player.y+2.6),player.z);
   {const gy=surfaceHeight(player.x,player.z,player.y),lift=Math.max(0,player.y-gy);
-   playerBlob.position.set(player.x,gy+.07,player.z);
+   playerBlob.visible=!state.riding;playerBlob.position.set(player.x,gy+.07,player.z);
    playerBlob.material.opacity=.85*Math.max(0,1-lift/4);
    playerBlob.scale.setScalar(1+lift*.12);
    stagBlob.position.set(stagPos.x,stagGround+.07,stagPos.z);}
@@ -506,11 +603,20 @@ function frame(){
 
   // Villagers wander around home.
   villagers.forEach(v=>{
-    if(!v.fixed){const w=v.wander||[2,2];
-      v.x=v.home[0]+Math.sin(t*.22+v.phase)*w[0];v.z=v.home[1]+Math.cos(t*.17+v.phase)*w[1]}
-    v.mesh.position.set(v.x,groundHeight(v.x,v.z)+Math.abs(Math.sin(t*2.4+v.phase))*.06,v.z);
+    let pace=0;
+    if(!v.fixed){const w=v.wander||[2,2],a=t*.22+v.phase,b=t*.17+v.phase;
+      v.x=v.home[0]+Math.sin(a)*w[0];v.z=v.home[1]+Math.cos(b)*w[1];
+      const vx=Math.cos(a)*w[0]*.22,vz=-Math.sin(b)*w[1]*.17;pace=Math.hypot(vx,vz);
+      if(pace>.0005){let turn=Math.atan2(vx,vz)-v.heading;
+        while(turn>Math.PI)turn-=Math.PI*2;while(turn<-Math.PI)turn+=Math.PI*2;
+        v.heading+=turn*Math.min(1,dt*7)}
+      v.walkPhase+=dt*(2.2+pace*9);const stride=Math.min(1,pace/.28);
+      v.mesh.position.set(v.x,groundHeight(v.x,v.z)+Math.abs(Math.sin(v.walkPhase))*.045*stride,v.z);
+      const arms=v.mesh.userData.arms||[];
+      if(arms.length===2){arms[0].rotation.x=Math.sin(v.walkPhase)*.42*stride;arms[1].rotation.x=-arms[0].rotation.x}
+    }else v.mesh.position.set(v.x,groundHeight(v.x,v.z),v.z);
     v.blob.position.set(v.x,groundHeight(v.x,v.z)+.07,v.z);
-    v.mesh.rotation.y=v.fixed?2.8:t*.22+v.phase+Math.PI/2;
+    v.mesh.rotation.y=v.heading;
   });
 
   // Pickups and discoveries.
@@ -545,7 +651,7 @@ function frame(){
     const f=(i+1)/(routeDots.length+1);
     const x=player.x+(obj.x-player.x)*f,z=player.z+(obj.z-player.z)*f;
     d.position.set(x,surfaceHeight(x,z)+1.1+Math.sin(t*4-i*.7)*.28,z);
-    d.visible=state.started&&Math.hypot(obj.x-player.x,obj.z-player.z)>18;
+    d.visible=state.started&&Math.hypot(obj.x-player.x,obj.z-player.z)>10;
   });
   const dist=Math.round(Math.hypot(obj.x-player.x,obj.z-player.z));
   const distText=state.quest===4?'✦ Free roam':`◆ ${dist} m — ${obj.where||obj.title}`;
@@ -555,9 +661,10 @@ function frame(){
   if(state.started&&state.guideUntil&&state.time>state.guideUntil){
     state.guideUntil=0;$('guide').classList.add('hidden')}
   const hit=state.started&&!state.helpOpen?nearestInteract():null;
-  const promptText=hit&&!state.dialogOpen?hit.label
-    :(state.started&&!state.helpOpen&&!state.riding&&Math.hypot(player.x-stagPos.x,player.z-stagPos.z)<8
-      ?'F — Ride the ember stag':'');
+  let promptText=hit&&!state.dialogOpen?hit.label:'';
+  if(state.started&&!state.helpOpen&&!state.dialogOpen&&!state.riding&&
+      Math.hypot(player.x-stagPos.x,player.z-stagPos.z)<8)
+    promptText+=(promptText?'  ·  ':'')+'F — Ride the ember stag';
   if(promptText!==frame.lastPrompt){frame.lastPrompt=promptText;
     const prompt=$('prompt');prompt.textContent=promptText;
     prompt.classList.toggle('hidden',!promptText)}
@@ -573,7 +680,7 @@ function frame(){
     $('compass-strip').style.left=compassLeft+'px'}
 
   mapTimer-=dt;
-  if(state.started&&mapTimer<0){drawMap($('minimap'),player,obj,state.discovered);mapTimer=.16}
+  if(state.started&&mapTimer<0){drawMap($('minimap'),player,obj,state.discovered,false,stagPos);mapTimer=.16}
 
   // Fireworks.
   for(const f of fireworks){
@@ -620,8 +727,13 @@ function frame(){
     camera.lookAt(vCineLook.lerp(vLook,k));
   }else{
     camera.position.lerp(vCamPos,Math.min(1,dt*8));
+    const cx=camera.position.x-vFocus.x,cy=camera.position.y-vFocus.y,cz=camera.position.z-vFocus.z;
+    const reach=Math.hypot(cx,cy,cz);
+    if(reach>.001){const finalClear=cameraClearance(vFocus.x,vFocus.y,vFocus.z,cx/reach,cy/reach,cz/reach,reach);
+      if(finalClear<reach-.001)camera.position.set(vFocus.x+cx/reach*finalClear,vFocus.y+cy/reach*finalClear,vFocus.z+cz/reach*finalClear)}
     camera.lookAt(vLook);
   }
+  pilgrim.group.visible=!state.started||camera.position.distanceTo(vFocus)>.75;
   const liveFloor=surfaceHeight(camera.position.x,camera.position.z,camera.position.y+2)+.6;
   if(window.__view){const v=window.__view;camera.position.set(v[0],v[1],v[2]);camera.lookAt(v[3],v[4],v[5]);}
   if(camera.position.y<liveFloor)camera.position.y=liveFloor;

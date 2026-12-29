@@ -79,7 +79,7 @@ function mat(color,extra={}){
     else if(SKIN.has(color))e.map=skinTex();
     else if(FABRIC.has(color))e.map=fabricTex();
     else if(LEATHER.has(color))e.map=leatherTex();
-    else if(color!==0x241812)e.map=furTex();
+    else e.map=furTex();
   }
   if(e.map&&!e.roughnessMap)e.roughnessMap=roughTex();
   if(METAL.has(color)&&e.roughness===undefined)e.roughness=.5;
@@ -270,7 +270,7 @@ export function animatePilgrim(p,speed,t,riding,vy=0,grounded=true,dt=.016,landD
   p.lanternPivot.rotation.z=damp(p.lanternPivot.rotation.z,Math.sin(t*1.9)*.035*(1+speed*.08),8,dt);
 }
 export function buildStag(){
-  const g=new THREE.Group(),body=new THREE.Group();body.position.y=2.15;g.add(body);
+  const g=new THREE.Group(),body=new THREE.Group();body.position.y=2.56;g.add(body);
   const torso=part(body,new THREE.SphereGeometry(1.45,20,16),0x9a6a44,0,0,0);
   torso.scale.set(.82,.78,1.45);
   const belly=part(body,new THREE.SphereGeometry(1.32,18,14),0xd9b98c,0,-.38,.05);
@@ -365,7 +365,7 @@ export function animateStag(s,speed,t,dt=.016){
   const walk=[Math.sin(ph),Math.sin(ph+Math.PI),Math.sin(ph+Math.PI),Math.sin(ph)];
   const gallop=[Math.sin(ph),Math.sin(ph+.55),Math.sin(ph+Math.PI),Math.sin(ph+Math.PI+.55)];
   for(let i=0;i<4;i++)s.legs[i].rotation.x=(walk[i]+(gallop[i]-walk[i])*g)*.85*amp;
-  s.body.position.y=2.15+Math.abs(Math.sin(ph))*(.16+.1*g)*amp;
+  s.body.position.y=2.56+Math.abs(Math.sin(ph))*(.16+.1*g)*amp;
   s.body.rotation.x=Math.sin(ph+.6)*.07*g*amp;
   s.head.rotation.x=.55+Math.sin(ph*2)*.06*amp;
 }
@@ -403,6 +403,7 @@ export function buildVillager(i){
   // Static arms with sleeves, cuffs, hands; some carry basket/tool/book.
   for(const sx of[-1,1]){
     const arm=new THREE.Group();arm.position.set(sx*.68,2.28,0);arm.rotation.z=sx*.32;g.add(arm);
+    (g.userData.arms||(g.userData.arms=[])).push(arm);
     part(arm,new THREE.CylinderGeometry(.15,.19,1.15,9),cloak,0,-.52,0);
     part(arm,new THREE.CylinderGeometry(.21,.23,.26,10),hat,0,-1.02,0);
     part(arm,new THREE.SphereGeometry(.18,10,8),0xf0c8a0,0,-1.24,0);

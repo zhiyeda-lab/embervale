@@ -50,7 +50,7 @@ function bridgeProfile(x){
 export function bridgeHeight(x,z){
   if(x<-32||x>86)return null;
   const f=clamp((x-16)/54,0,1),zc=58-Math.sin(f*Math.PI)*3.5;
-  if(Math.abs(z-zc)>3.1)return null;
+  if(Math.abs(z-zc)>4.3)return null;
   return bridgeProfile(x);
 }
 // Walkable surface: terrain, or the bridge deck when the walker is already
@@ -279,6 +279,20 @@ function ropeTex(){return canvasTex('rope',64,(g,s)=>{
 function cloudTex(){return canvasTex('cloud',128,(g,s)=>{
   g.fillStyle='#ffffff';g.fillRect(0,0,s,s);
   speckle(g,s,700,['#ffffff','#e6dccc','#f6ece0'],.2,.5,3,9);
+},1,1)}
+function birdTex(){return canvasTex('bird',64,(g,s)=>{
+  g.fillStyle='#c9ced4';g.fillRect(0,0,s,s);
+  for(let i=0;i<46;i++){const x=trand()*s,y=trand()*s;
+    g.strokeStyle='rgba(40,48,58,'+(.25+trand()*.45)+')';g.lineWidth=1+trand()*2;
+    g.beginPath();g.moveTo(x,y);g.lineTo(x+5+trand()*8,y+(trand()-.5)*5);g.stroke()}
+},1,1)}
+function beamTex(){return canvasTex('beam',64,(g,s)=>{
+  const gr=g.createLinearGradient(0,s,0,0);
+  gr.addColorStop(0,'rgba(255,255,255,.95)');gr.addColorStop(.18,'rgba(255,236,190,.7)');
+  gr.addColorStop(.7,'rgba(255,220,160,.22)');gr.addColorStop(1,'rgba(255,220,160,0)');
+  g.fillStyle=gr;g.fillRect(0,0,s,s);
+  for(let i=0;i<18;i++){const x=trand()*s;g.strokeStyle='rgba(255,255,255,'+(.08+trand()*.2)+')';
+    g.lineWidth=1+trand()*3;g.beginPath();g.moveTo(x,s);g.lineTo(x+(trand()-.5)*7,0);g.stroke()}
 },1,1)}
 function wellWaterTex(){return canvasTex('wellwater',128,(g,s)=>{
   g.fillStyle='#9fb8c4';g.fillRect(0,0,s,s);
@@ -543,6 +557,7 @@ export function buildWorld(scene){
   });
   trunk.castShadow=crown.castShadow=crown2.castShadow=crown3.castShadow=true;
   for(const [x,z,h,sc] of treeSpots)colliders.push({x,z,r:.72*sc,h:10*sc}); // pine trunks
+  for(const [x,z,h,sc] of treeSpots)colliders.push({x,z,r:2.6*sc*1.27,yMin:h+2.8*sc*.85,yMax:h+12.6*sc*1.35,solid:false});
   {const cA=new THREE.Color(0x356b3d),cB=new THREE.Color(0x558a48),cC=new THREE.Color(0xd97742),tc=new THREE.Color();
    treeSpots.forEach(([x,z],i)=>{
      const nearGrove=Math.hypot(x+72,z+52)<42;
@@ -647,7 +662,7 @@ export function buildWorld(scene){
     const flock=new THREE.Group();scene.add(flock);
     for(let i=0;i<n;i++){
       const bird=new THREE.Group();
-      const wm=new THREE.MeshBasicMaterial({color:0x3a4350,side:THREE.DoubleSide});
+      const wm=new THREE.MeshBasicMaterial({color:0x3a4350,map:birdTex(),side:THREE.DoubleSide});
       for(const sx of[-1,1]){
         const wing=new THREE.Mesh(new THREE.PlaneGeometry(1.25,.38),wm);
         wing.position.x=sx*.62;const pivot=new THREE.Group();pivot.add(wing);
@@ -683,6 +698,7 @@ export function buildWorld(scene){
       bCan.setColorAt(i*3+2,gc2.clone().offsetHSL(-.01,0,-.04))});
     bTrunk.castShadow=bCan.castShadow=true;
     for(const [x,z,sc] of spots)colliders.push({x,z,r:.85*sc,h:9*sc}); // broadleaf trunks
+    for(const [x,z,sc] of spots){const h=groundHeight(x,z);colliders.push({x,z,r:2.7*sc,yMin:h+2.7*sc,yMax:h+7.1*sc,solid:false})}
     if(bCan.instanceColor)bCan.instanceColor.needsUpdate=true;
     scene.add(bTrunk,bCan);
     // Bushes with berry tint variation.
@@ -1219,21 +1235,24 @@ function buildBridge(scene){
   const pts=[];
   for(let i=0;i<18;i++){const f=i/17,x=16+f*54,z=58-Math.sin(f*Math.PI)*3.5,y=2+Math.sin(f*Math.PI)*1.5;
     pts.push([x,y,z]);
-    const plank=box(scene,3.35,.34,6.4,i%2?0x8a623f:0x9b7a4e,x,z,0);
+    const plank=box(scene,3.35,.34,8.6,i%2?0x8a623f:0x9b7a4e,x,z,0);
     plank.position.y=y;plank.rotation.z=Math.cos(f*Math.PI)*.09;plank.rotation.y=(rand()-.5)*.03}
   // Approach ramps down to each shore, following bridgeProfile so the
   // visible planks match the walkable deck exactly.
   for(const [x0,x1,n] of [[-32,15,19],[71,86,8]])for(let i=0;i<n;i++){
     const x=x0+(x1-x0)*i/(n-1),y=bridgeProfile(x);
-    const ramp=box(scene,2.6,.34,6.4,i%2?0x8a623f:0x9b7a4e,x,58,0);
+    const ramp=box(scene,2.6,.34,8.6,i%2?0x8a623f:0x9b7a4e,x,58,0);
     ramp.position.y=y-.17;ramp.rotation.z=Math.atan2(bridgeProfile(x+1)-bridgeProfile(x-1),2);
     for(const dz of[-2.2,2.2]){const post=cyl(scene,.32,.4,3.4,0x77685c,x,58+dz,-1.2,8);
-      post.position.y=y-1.7;colliders.push({x,z:58+dz,r:.5,yMax:y-.5,camera:false})}}
+      post.position.y=y-.34-1.7;colliders.push({x,z:58+dz,r:.5,yMax:y-.5,camera:false})}}
   for(const f of[.12,.38,.62,.88]){const x=16+f*54,z=58-Math.sin(f*Math.PI)*3.5;
-    cyl(scene,1.5,1.9,3.4,0x77685c,x,z-2.2,-1.2,10);cyl(scene,1.5,1.9,3.4,0x77685c,x,z+2.2,-1.2,10);
-    box(scene,2.6,.6,6.8,0x8a7a68,x,z,.9);
-    colliders.push({x,z:z-2.2,r:1.9,yMax:1.2,camera:false},{x,z:z+2.2,r:1.9,yMax:1.2,camera:false},{x,z,r:1.6,yMax:1.2,camera:false})}
-  for(const dz of[-3,3]){
+    const deckBottom=1.83+Math.sin(f*Math.PI)*1.5,beamBottom=deckBottom-.62;
+    for(const dz of[-2.2,2.2]){const bed=groundHeight(x,z+dz)-.5,top=beamBottom,h=top-bed;
+      const pier=new THREE.Mesh(new THREE.CylinderGeometry(1.5,1.9,h,10),mat(0x77685c));
+      pier.position.set(x,(top+bed)/2,z+dz);pier.castShadow=pier.receiveShadow=true;scene.add(pier)}
+    const beam=box(scene,2.6,.6,9.0,0x8a7a68,x,z,0);beam.position.y=deckBottom-.32;
+    colliders.push({x,z:z-2.2,r:1.9,yMax:beamBottom,camera:false},{x,z:z+2.2,r:1.9,yMax:beamBottom,camera:false},{x,z,r:1.6,yMax:beamBottom,camera:false})}
+  for(const dz of[-4,4]){
     for(let i=0;i<9;i++){const f=i/8,x=17+f*52,z=58-Math.sin(f*Math.PI)*3.5+dz,y=2+Math.sin(f*Math.PI)*1.5;
       const post=cyl(scene,.17,.2,2.5,0x5a3a24,x,z,0,8);post.position.y=y+1.15;
       
@@ -1258,7 +1277,7 @@ function buildBridge(scene){
   // Approach ramps get the same rails + collider chain as the deck: the
   // ramps used to be open edges over the water, which is how the pilgrim
   // ended up under the bridge.
-  for(const [x0,x1] of [[-31,16],[70,85]])for(const dz of[-3,3]){
+  for(const [x0,x1] of [[-31,16],[70,85]])for(const dz of[-4,4]){
     const n=Math.round((x1-x0)/3.2);let prev=null;
     for(let i=0;i<=n;i++){const x=x0+(x1-x0)*i/n,y=bridgeProfile(x),z=58+dz;
       const post=cyl(scene,.16,.19,2.3,0x5a3a24,x,z,0,8);post.position.y=y+1.05;
@@ -1271,7 +1290,7 @@ function buildBridge(scene){
         rope.rotation.copy(rail.rotation);scene.add(rope)}
       prev=[x,y]}}
 
-  for(const [x,z] of [[15,55.25],[15,60.75],[71,55.25],[71,60.75]]){
+  for(const [x,z] of [[15,54.45],[15,61.55],[71,54.45],[71,61.55]]){
     const deckY=bridgeProfile(x);
     // Stone pier runs from the lakebed up through the deck so the lamp
     // post is grounded, never floating beside the ramp.
@@ -1284,7 +1303,8 @@ function buildBridge(scene){
       mat(0xffd98a,.35,{emissive:0xff9d2e,emissiveIntensity:2}));
     bulb.position.set(x,deckY+2.75,z);scene.add(bulb);
     const cap=cone(scene,.9,.75,0x5a3a24,x,z,3.1,4);cap.position.y=deckY+3.475;
-    const gl=makeGlow(0xffa63d,5,.45);gl.position.copy(bulb.position);scene.add(gl)}
+    const gl=makeGlow(0xffa63d,5,.45);gl.position.copy(bulb.position);scene.add(gl);
+    colliders.push({x,z,r:.85,yMin:deckY-1,camera:false})}
 }
 function buildBeacons(scene,refs){
   for(const [name,x,z] of [['West Beacon',-58,-18],['East Beacon',96,18]]){
@@ -1312,7 +1332,7 @@ function buildBeacons(scene,refs){
       mat(0xffd98a,.4,{transparent:true,opacity:0,emissive:0xffb84d,emissiveIntensity:2}));
     inner.position.set(x,by+8.9,z);scene.add(inner);
     const beam=new THREE.Mesh(new THREE.CylinderGeometry(.8,1.8,55,12,1,true),
-      new THREE.MeshBasicMaterial({color:0xffb84d,transparent:true,opacity:0,side:THREE.DoubleSide,depthWrite:false}));
+      new THREE.MeshBasicMaterial({color:0xffb84d,map:beamTex(),transparent:true,opacity:0,side:THREE.DoubleSide,depthWrite:false}));
     beam.position.set(x,by+34,z);scene.add(beam);
     // Flag pole + pennant, stone ring, spare logs.
     cyl(scene,.09,.12,8.5,0x5a3a24,x+3.4,z+1.5,0,7);

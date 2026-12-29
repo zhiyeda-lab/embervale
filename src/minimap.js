@@ -16,7 +16,7 @@ function paintLand(ctx,w,h){
   off.getContext('2d').putImageData(img,0,0);return off;
 }
 let landCache=null;
-export function drawMap(canvas,player,objective,discovered,big=false){
+export function drawMap(canvas,player,objective,discovered,big=false,stag=null){
   const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
   if(!landCache)landCache=paintLand(ctx,220,220);
   ctx.clearRect(0,0,w,h);ctx.drawImage(landCache,0,0,w,h);
@@ -38,8 +38,12 @@ export function drawMap(canvas,player,objective,discovered,big=false){
     if(big){ctx.fillStyle='#43331f';ctx.font='bold 15px Georgia';ctx.textAlign='center';
       ctx.fillText(`${l.icon} ${l.name}`,X(l.x),Y(l.z)-11)}
   }
+  // The stag is a usable route tool, so show where it is waiting.
+  if(stag){ctx.fillStyle='#fff8e8';ctx.strokeStyle='#5a3a24';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.arc(X(stag.x),Y(stag.z),big?7:5,0,7);ctx.fill();ctx.stroke();
+    ctx.font=`${big?15:11}px system-ui`;ctx.textAlign='center';ctx.fillText('🦌',X(stag.x),Y(stag.z)+(big?5:4))}
   // Player arrow.
-  ctx.save();ctx.translate(X(player.x),Y(player.z));ctx.rotate(Math.atan2(Math.sin(player.heading),-Math.cos(player.heading))+Math.PI);
+  ctx.save();ctx.translate(X(player.x),Y(player.z));ctx.rotate(Math.PI-player.heading);
   ctx.fillStyle='#c22f2f';ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();
   ctx.moveTo(0,big?-13:-10);ctx.lineTo(big?8:6,big?10:8);ctx.lineTo(0,big?5:4);ctx.lineTo(big?-8:-6,big?10:8);
   ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();
