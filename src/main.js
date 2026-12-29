@@ -23,6 +23,32 @@ addEventListener('resize',resize);resize();
 const refs=buildWorld(scene);
 const pilgrim=buildPilgrim();pilgrim.group.scale.setScalar(1.18);scene.add(pilgrim.group);
 // Hero marker: gold ground ring + soft glow so the pilgrim reads at a glance.
+// Round 3: soft sprite and facet maps so markers, route dots and fireworks
+// are not flat colour fills.
+function dotTex(){const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');
+  const gr=g.createRadialGradient(32,32,2,32,32,31);
+  gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(.55,'rgba(255,238,205,.85)');gr.addColorStop(1,'rgba(255,196,110,0)');
+  g.fillStyle=gr;g.fillRect(0,0,64,64);
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t}
+function facetTex(){const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');
+  const gr=g.createLinearGradient(0,0,128,128);
+  gr.addColorStop(0,'#fff6dc');gr.addColorStop(.45,'#f2c777');gr.addColorStop(1,'#b9762e');
+  g.fillStyle=gr;g.fillRect(0,0,128,128);
+  for(let i=0;i<9;i++){g.strokeStyle=i%2?'rgba(255,255,255,.5)':'rgba(120,70,20,.35)';g.lineWidth=2+i%3;
+    g.beginPath();g.moveTo(i*16-20,128);g.lineTo(i*16+40,0);g.stroke()}
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t}
+// Round 3: soft contact shadows under the pilgrim, the stag and the villagers.
+const blobTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');
+  const gr=g.createRadialGradient(32,32,3,32,32,31);
+  gr.addColorStop(0,'rgba(22,17,12,.62)');gr.addColorStop(.6,'rgba(22,17,12,.3)');gr.addColorStop(1,'rgba(22,17,12,0)');
+  g.fillStyle=gr;g.fillRect(0,0,64,64);
+  const id=g.getImageData(0,0,64,64);for(let i=0;i<id.data.length;i+=4){id.data[i+3]=Math.max(0,Math.min(255,id.data[i+3]+(Math.random()-.5)*30))}
+  g.putImageData(id,0,0);
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t})();
+function makeBlob(r){const m=new THREE.Mesh(new THREE.CircleGeometry(r,20),
+  new THREE.MeshBasicMaterial({map:blobTex,transparent:true,depthWrite:false,fog:false,opacity:.85}));
+  m.rotation.x=-Math.PI/2;m.renderOrder=1;scene.add(m);return m}
+const playerBlob=makeBlob(1.85),stagBlob=makeBlob(3.2);
 const heroRing=new THREE.Mesh(new THREE.TorusGeometry(1.55,.09,10,40),
   new THREE.MeshBasicMaterial({color:0xffc95e,transparent:true,opacity:.9}));
 heroRing.rotation.x=Math.PI/2;scene.add(heroRing);
@@ -38,20 +64,20 @@ const villagers=[
   {name:'Wren, Grove Keeper',x:-66,z:-44,home:[-66,-44],wander:[2.2,2],dialog:'keeper'},
   {name:'Old Boro',x:26,z:-62,home:[26,-62],wander:[1.2,1.1],dialog:'miller'},
   {name:'Pip',x:-86,z:60,home:[-86,60],wander:[1.5,1.3],dialog:'elderLater'},
-].map((v,i)=>{const mesh=buildVillager(i);scene.add(mesh);return {...v,mesh,phase:i*1.7}});
+].map((v,i)=>{const mesh=buildVillager(i);scene.add(mesh);return {...v,mesh,phase:i*1.7,blob:makeBlob(1.55)}});
 
 // Objective beacon: a pillar of light plus floating marker.
 const pillar=new THREE.Mesh(new THREE.CylinderGeometry(1.1,2.2,70,14,1,true),
   new THREE.MeshBasicMaterial({color:0xffb84d,transparent:true,opacity:.34,side:THREE.DoubleSide,depthWrite:false}));
 scene.add(pillar);
 const marker=new THREE.Mesh(new THREE.OctahedronGeometry(1),
-  new THREE.MeshStandardMaterial({color:0xffca6a,emissive:0xff8c1a,emissiveIntensity:2}));
+  new THREE.MeshStandardMaterial({color:0xffca6a,map:facetTex(),emissive:0xff8c1a,emissiveMap:facetTex(),emissiveIntensity:2}));
 marker.scale.y=1.7;scene.add(marker);
 const markerGlow=makeGlow(0xffa63d,9,.65);scene.add(markerGlow);
 // Dotted route markers from player to objective.
 const routeDots=[];
 for(let i=0;i<26;i++){const d=new THREE.Mesh(new THREE.SphereGeometry(.34,8,8),
-  new THREE.MeshBasicMaterial({color:0xffca6a,transparent:true,opacity:.85}));
+  new THREE.MeshBasicMaterial({color:0xffca6a,map:dotTex(),transparent:true,opacity:.85}));
   scene.add(d);routeDots.push(d)}
 // Finale fireworks.
 const fireworks=[];
@@ -64,7 +90,7 @@ function launchFireworks(x,z){
       vel.push([Math.sin(b)*Math.cos(a)*s,Math.cos(b)*s,Math.sin(b)*Math.sin(a)*s])}
     const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
     const pts=new THREE.Points(geo,new THREE.PointsMaterial({
-      color:[0xffca6a,0xff8fab,0x9be7ff,0xb6f09c][burst%4],size:1.15,transparent:true,opacity:1}));
+      color:[0xffca6a,0xff8fab,0x9be7ff,0xb6f09c][burst%4],size:1.5,map:dotTex(),transparent:true,opacity:1,depthWrite:false}));
     scene.add(pts);fireworks.push({pts,vel,life:-burst*.55});
   }
 }
@@ -169,7 +195,9 @@ function cameraClearance(fx,fy,fz,dx,dy,dz,maxDist){
   return safe;
 }
 const keys={};
+window.__ember={player,state,keys}; // acceptance/debug hook, read-only use
 addEventListener('keydown',e=>{
+  if(e.repeat)return; // a late repeat after keyup must not re-stick a key
   keys[e.code]=true;
   if(e.code==='Space')e.preventDefault();
   if(e.code==='Space')jumpBuffer=.13;
@@ -182,6 +210,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyF')toggleRide();
 });
 addEventListener('keyup',e=>keys[e.code]=false);
+addEventListener('blur',()=>{for(const k in keys)keys[k]=false}); // never leave a stuck key driving the pilgrim
 let dragging=false,lastX=0,lastY=0;
 canvas.addEventListener('pointerdown',e=>{dragging=true;lastX=e.clientX;lastY=e.clientY});
 addEventListener('pointerup',()=>dragging=false);
@@ -300,7 +329,7 @@ function toggleRide(){
     const y=stag.group.position.y;
     let spot=DISMOUNT_OFFSETS.find(o=>!blockedAt(stagPos.x+o[0],stagPos.z+o[1],y));
     if(!spot)spot=DISMOUNT_OFFSETS[0];
-    state.riding=false;state.rideBlend=1;state.visualY=3.35;
+    state.riding=false;state.rideBlend=1;state.visualY=2.62;
     player.x=stagPos.x+spot[0];player.z=stagPos.z+spot[1];
     player.y=surfaceHeight(player.x,player.z,y);player.vy=0;player.grounded=true;player.speed=0;
     toast('You dismount. The stag waits here.');return}
@@ -324,6 +353,8 @@ $('roam').onclick=()=>$('win').classList.add('hidden');
 
 // Screenshot staging: ?shot=1..4 places the pilgrim at real viewpoints
 // with the matching quest state, for honest in-game captures.
+const _q=new URLSearchParams(location.search),_v=_q.get('view');
+if(_v){window.__view=_v.split(',').map(Number);document.querySelectorAll('body > *:not(canvas)').forEach(e=>e.style.visibility='hidden');}
 const shot=new URLSearchParams(location.search).get('shot');
 if(shot){
   const spots={
@@ -414,12 +445,12 @@ function frame(){
     // Bridge guard rails: the rail colliders are circles centred on the deck
     // edge, so a walker on the very edge could be pushed outward and dropped
     // into the lake. On the deck, clamp to the rail line instead.
-    if(player.x>=16&&player.x<=70){
+    if(player.x>=-32&&player.x<=86){
       const bf=Math.max(0,Math.min(1,(player.x-16)/54)),
-        zc=58-Math.sin(bf*Math.PI)*3.5,dz=player.z-zc;
-      if(Math.abs(dz)<3.7){
+        zc=(player.x>=16&&player.x<=70)?58-Math.sin(bf*Math.PI)*3.5:58,dz=player.z-zc;
+      if(onBridge&&player.grounded&&Math.abs(dz)<6){
         const bY=surfaceHeight(player.x,zc,player.y);
-        if(player.y>bY-.8&&Math.abs(dz)>2.15)player.z=zc+(dz>0?2.15:-2.15);
+        if(player.y>bY-1.2&&Math.abs(dz)>2.15)player.z=zc+(dz>0?2.15:-2.15);
       }
     }
     // Villagers and the (unridden) stag are solid too.
@@ -461,11 +492,16 @@ function frame(){
   animateStag(stag,seated?player.speed:0,t,dt);
   state.visualY=Math.max(0,state.visualY-dt*14); // dismount drop, visual only
   pilgrim.group.position.set(player.x,
-    state.riding?stagGround+3.35*smooth01(state.rideBlend):player.y+state.visualY,player.z);
+    state.riding?stagGround+2.62*smooth01(state.rideBlend):player.y+state.visualY,player.z);
   pilgrim.group.rotation.y=player.heading;
   heroRing.position.set(player.x,(state.riding?stagGround:player.y)+.18,player.z);
   heroRing.scale.setScalar(1+Math.sin(t*3.2)*.06);
-  heroGlow.position.set(player.x,(state.riding?stagGround+3.6:player.y+2.6),player.z);
+  heroGlow.position.set(player.x,(state.riding?stagGround+3.2:player.y+2.6),player.z);
+  {const gy=surfaceHeight(player.x,player.z,player.y),lift=Math.max(0,player.y-gy);
+   playerBlob.position.set(player.x,gy+.07,player.z);
+   playerBlob.material.opacity=.85*Math.max(0,1-lift/4);
+   playerBlob.scale.setScalar(1+lift*.12);
+   stagBlob.position.set(stagPos.x,stagGround+.07,stagPos.z);}
   animatePilgrim(pilgrim,player.speed,t,seated,player.vy,player.grounded,dt,landDip,stag.phase||0);
 
   // Villagers wander around home.
@@ -473,6 +509,7 @@ function frame(){
     if(!v.fixed){const w=v.wander||[2,2];
       v.x=v.home[0]+Math.sin(t*.22+v.phase)*w[0];v.z=v.home[1]+Math.cos(t*.17+v.phase)*w[1]}
     v.mesh.position.set(v.x,groundHeight(v.x,v.z)+Math.abs(Math.sin(t*2.4+v.phase))*.06,v.z);
+    v.blob.position.set(v.x,groundHeight(v.x,v.z)+.07,v.z);
     v.mesh.rotation.y=v.fixed?2.8:t*.22+v.phase+Math.PI/2;
   });
 
@@ -557,7 +594,7 @@ function frame(){
   // pulls in quickly when terrain or a solid object blocks the view, and
   // relaxes slowly again so passing a tree never pumps the zoom.
   const seatedCam=state.riding&&state.rideBlend>=1;
-  const focusTargetY=seatedCam?stagGround+4.6:player.y+2.35+state.visualY-landDip*.5;
+  const focusTargetY=seatedCam?stagGround+4.35:player.y+2.35+state.visualY-landDip*.5;
   if(camFocusY===null)camFocusY=focusTargetY;
   camFocusY=damp(camFocusY,focusTargetY,7.5,dt);
   camZoom=damp(camZoom,1+Math.min(1,player.speed/27)*.16,2.2,dt);
@@ -586,6 +623,7 @@ function frame(){
     camera.lookAt(vLook);
   }
   const liveFloor=surfaceHeight(camera.position.x,camera.position.z,camera.position.y+2)+.6;
+  if(window.__view){const v=window.__view;camera.position.set(v[0],v[1],v[2]);camera.lookAt(v[3],v[4],v[5]);}
   if(camera.position.y<liveFloor)camera.position.y=liveFloor;
   // Off-screen objective edge arrow.
   const arrow=$('edge-arrow');

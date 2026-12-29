@@ -1,7 +1,91 @@
 // The pilgrim and the ember stag: low-poly figures built from primitives,
 // animated procedurally so the walk, run and gallop need no asset files.
 import * as THREE from 'three';
-function mat(color,extra={}){return new THREE.MeshStandardMaterial({color,roughness:.85,...extra})}
+// Procedural material detail for figures: woven fabric, fur, leather and
+// wood grain canvas maps, tinted by part color so no part is a flat block.
+const CTEX={};let cSeed=17;const crand=()=>{cSeed=(cSeed*16807)%2147483647;return cSeed/2147483647};
+function cTex(name,draw){
+  if(CTEX[name])return CTEX[name];
+  const c=document.createElement('canvas');c.width=c.height=128;
+  draw(c.getContext('2d'),128);
+  const tx=new THREE.CanvasTexture(c);
+  tx.wrapS=tx.wrapT=THREE.RepeatWrapping;tx.repeat.set(2,2);
+  tx.colorSpace=THREE.SRGBColorSpace;CTEX[name]=tx;return tx;
+}
+function fabricTex(){return cTex('fabric',(g,s)=>{
+  g.fillStyle='#ececec';g.fillRect(0,0,s,s);
+  for(let y=0;y<s;y+=3){g.fillStyle=y%6?'rgba(0,0,0,.13)':'rgba(255,255,255,.22)';g.fillRect(0,y,s,1.4)}
+  for(let x=0;x<s;x+=3){g.fillStyle=x%6?'rgba(0,0,0,.09)':'rgba(255,255,255,.15)';g.fillRect(x,0,1.4,s)}
+  for(let i=0;i<260;i++){g.fillStyle=`rgba(90,80,70,${.08+crand()*.16})`;
+    g.fillRect(crand()*s,crand()*s,1+crand()*2.4,1)}
+})}
+function furTex(){return cTex('fur',(g,s)=>{
+  g.fillStyle='#e6e2dc';g.fillRect(0,0,s,s);
+  for(let i=0;i<1500;i++){const x=crand()*s,y=crand()*s,v=120+((crand()*120)|0);
+    g.strokeStyle=`rgba(${v},${v},${v},.55)`;g.lineWidth=1;
+    g.beginPath();g.moveTo(x,y);g.lineTo(x+(crand()-.5)*4,y+4+crand()*7);g.stroke()}
+})}
+function leatherTex(){return cTex('leather',(g,s)=>{
+  g.fillStyle='#e2d8cc';g.fillRect(0,0,s,s);
+  for(let i=0;i<2400;i++){const v=150+((crand()*90)|0);
+    g.fillStyle=`rgba(${v},${v-14},${v-34},.5)`;
+    g.beginPath();g.arc(crand()*s,crand()*s,.6+crand()*1.7,0,7);g.fill()}
+  g.strokeStyle='rgba(96,70,48,.4)';
+  for(let i=0;i<14;i++){g.beginPath();let x=crand()*s,y=crand()*s;g.moveTo(x,y);
+    x+=(crand()-.5)*44;y+=(crand()-.5)*44;g.lineTo(x,y);g.stroke()}
+})}
+const FABRIC=new Set([0x38618c,0x2f5273,0x466f96,0xc94f4f,0xe8b84b,0x5d7a45,0x3f7f8c,0xd9825c,0x7a4a8c,0xf0dfbc,0xe8d3ae,0xd97742,0xf4ead2,0xf2c9d8,0xd98b2b,0xa63a2e,0x6c8f3c]);
+const LEATHER=new Set([0x8a623f,0x6b4630,0x4a3826,0x5a3a24,0xb06a42,0x9b7a4e,0x3d2c1e,0x5a4632,0x6b5138,0x2c1f14]);
+// Round 2: skin, metal and glowing parts get their own maps instead of
+// falling back to fur (or to a flat fill), so no part of a figure is a
+// single flat colour block.
+const SKIN=new Set([0xf0c8a0,0xe8b48c,0xe89a7a]);
+const METAL=new Set([0xd9a441,0x8a8a8a,0xb8b0a4,0xb8862e]);
+const GLOW=new Set([0xffa63d,0xffd98a,0xffca6a]);
+function skinTex(){return cTex('skin',(g,s)=>{
+  g.fillStyle='#f0ece8';g.fillRect(0,0,s,s);
+  for(let i=0;i<500;i++){const v=200+((crand()*50)|0);
+    g.fillStyle=`rgba(${v},${v-10},${v-18},.28)`;g.beginPath();g.arc(crand()*s,crand()*s,1+crand()*4,0,7);g.fill()}
+  for(let i=0;i<60;i++){g.fillStyle='rgba(214,150,130,.14)';g.beginPath();g.arc(crand()*s,crand()*s,2+crand()*7,0,7);g.fill()}
+})}
+function metalTex(){return cTex('metal',(g,s)=>{
+  g.fillStyle='#e8e4dc';g.fillRect(0,0,s,s);
+  for(let i=0;i<700;i++){const x=crand()*s,y=crand()*s,v=150+((crand()*100)|0);
+    g.strokeStyle=`rgba(${v},${v},${v},.35)`;g.lineWidth=1;
+    g.beginPath();g.moveTo(x,y);g.lineTo(x+5+crand()*16,y+(crand()-.5)*2);g.stroke()}
+  for(let i=0;i<40;i++){g.fillStyle='rgba(110,100,84,.3)';g.beginPath();g.arc(crand()*s,crand()*s,1+crand()*3,0,7);g.fill()}
+})}
+function glowTex(){return cTex('glow',(g,s)=>{
+  const gr=g.createRadialGradient(s*.5,s*.55,3,s*.5,s*.5,s*.75);
+  gr.addColorStop(0,'#ffffff');gr.addColorStop(.5,'#f4e6c8');gr.addColorStop(1,'#b89a6a');
+  g.fillStyle=gr;g.fillRect(0,0,s,s);
+  for(let i=0;i<120;i++){g.fillStyle='rgba(140,100,50,.18)';g.beginPath();g.arc(crand()*s,crand()*s,.6+crand()*2,0,7);g.fill()}
+})}
+let _cRough=null;
+function roughTex(){
+  if(_cRough)return _cRough;
+  const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');
+  g.fillStyle='#b8b8b8';g.fillRect(0,0,64,64);
+  for(let i=0;i<420;i++){const v=90+((crand()*160)|0);g.fillStyle=`rgba(${v},${v},${v},.45)`;
+    g.beginPath();g.arc(crand()*64,crand()*64,.8+crand()*3,0,7);g.fill()}
+  _cRough=new THREE.CanvasTexture(c);_cRough.wrapS=_cRough.wrapT=THREE.RepeatWrapping;_cRough.repeat.set(2,2);
+  return _cRough;
+}
+function mat(color,extra={}){
+  const e={...extra};
+  if(!e.map&&typeof color==='number'){
+    if(e.emissive&&GLOW.has(color))e.map=glowTex();
+    else if(METAL.has(color))e.map=metalTex();
+    else if(SKIN.has(color))e.map=skinTex();
+    else if(FABRIC.has(color))e.map=fabricTex();
+    else if(LEATHER.has(color))e.map=leatherTex();
+    else if(color!==0x241812)e.map=furTex();
+  }
+  if(e.map&&!e.roughnessMap)e.roughnessMap=roughTex();
+  if(METAL.has(color)&&e.roughness===undefined)e.roughness=.5;
+  if(e.map&&e.bumpMap===undefined){e.bumpMap=e.map;e.bumpScale=.35}
+  return new THREE.MeshStandardMaterial({color,roughness:.85,...e});
+}
 function part(parent,geo,color,x,y,z){
   const m=new THREE.Mesh(geo,mat(color));m.position.set(x,y,z);m.castShadow=true;parent.add(m);return m;
 }
@@ -107,16 +191,19 @@ export function animatePilgrim(p,speed,t,riding,vy=0,grounded=true,dt=.016,landD
   const run=speed>10.5,amp=Math.min(1,speed/8);
   p.phase+=dt*speed*(run?.62:.78);
   const ph=p.phase,air=!grounded&&!riding;
-  const pose=p.pose||(p.pose={legL:0,legR:0,kneeL:0,kneeR:0,armL:0,armR:0,armLz:0,armRz:0,
+  const pose=p.pose||(p.pose={legL:0,legR:0,legLz:0,legRz:0,kneeL:0,kneeR:0,armL:0,armR:0,armLz:0,armRz:0,
     elbowL:0,elbowR:0,bodyY:0,bodyX:0,bodyZ:0,bodyYaw:0});
   const T=pose; // target values for this frame
-  T.armLz=0;T.armRz=0;
+  T.armLz=0;T.armRz=0;T.legLz=0;T.legRz=0;
   if(riding){
     const bob=Math.abs(Math.sin(ridePhase));
-    T.legL=T.legR=-.85;T.kneeL=T.kneeR=1.15;
-    T.armL=-.92+Math.sin(ridePhase)*.05;T.armR=-.92;
-    T.armLz=.3;T.armRz=-.3;                 // both hands meet the reins
-    T.elbowL=-.82;T.elbowR=-.82;
+    // Seated in the saddle: thighs forward and spread around the stag's
+    // barrel, shins hanging down its sides, hands low on the reins.
+    T.legL=T.legR=-1.02;T.kneeL=T.kneeR=1.28;
+    T.legLz=.42;T.legRz=-.42;
+    T.armL=-.68+Math.sin(ridePhase)*.05;T.armR=-.68;
+    T.armLz=.34;T.armRz=-.34;               // both hands meet the reins
+    T.elbowL=-.52;T.elbowR=-.52;
     T.bodyY=bob*.09;T.bodyX=.1+Math.sin(ridePhase+1.1)*.035;T.bodyZ=0;T.bodyYaw=0;
   }else if(air){
     const rise=vy>1;
@@ -150,6 +237,8 @@ export function animatePilgrim(p,speed,t,riding,vy=0,grounded=true,dt=.016,landD
   const rate=air?15:riding?11:(speed>.4?19:10);
   p.legL.rotation.x=damp(p.legL.rotation.x,T.legL,rate,dt);
   p.legR.rotation.x=damp(p.legR.rotation.x,T.legR,rate,dt);
+  p.legL.rotation.z=damp(p.legL.rotation.z,T.legLz,rate,dt);
+  p.legR.rotation.z=damp(p.legR.rotation.z,T.legRz,rate,dt);
   p.knees.L.rotation.x=damp(p.knees.L.rotation.x,T.kneeL,rate,dt);
   p.knees.R.rotation.x=damp(p.knees.R.rotation.x,T.kneeR,rate,dt);
   p.armL.rotation.x=damp(p.armL.rotation.x,T.armL,rate,dt);
