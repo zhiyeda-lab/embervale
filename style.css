@@ -12,9 +12,9 @@
 #minimap-wrap{position:fixed;right:20px;bottom:20px;text-align:center;filter:drop-shadow(0 12px 24px rgba(0,0,0,.35))}
 #minimap{border-radius:50%;border:3px solid rgba(255,232,190,.85);background:#79a86b}
 #minimap-label{margin-top:5px;font:800 10px system-ui;letter-spacing:.22em;text-shadow:0 2px 6px #000}
-#prompt{position:fixed;left:50%;bottom:108px;transform:translateX(-50%);background:rgba(35,28,20,.85);border:1px solid #ffca6a;border-radius:999px;padding:10px 18px;font:700 15px system-ui}
+#prompt{position:fixed;left:50%;bottom:108px;transform:translateX(-50%);max-width:90vw;text-align:center;background:rgba(35,28,20,.85);border:1px solid #ffca6a;border-radius:999px;padding:10px 18px;font:700 15px system-ui}
 #toast{position:fixed;left:50%;top:118px;transform:translateX(-50%);background:rgba(35,28,20,.88);border:1px solid rgba(255,220,160,.7);border-radius:14px;padding:12px 20px;font:700 16px system-ui;text-align:center;box-shadow:0 14px 35px rgba(0,0,0,.3)}
-#controls{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:rgba(35,28,20,.55);padding:7px 14px;border-radius:999px;font:600 12px system-ui;white-space:nowrap}
+#controls{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);max-width:calc(100vw - 40px);text-align:center;background:rgba(35,28,20,.55);padding:7px 14px;border-radius:999px;font:600 12px system-ui}
 #title,#win,#map,#dialog,#help{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
 #title{background:linear-gradient(90deg,rgba(24,30,35,.58),transparent 62%)}
 .title-card{width:min(560px,88vw);margin-right:auto;margin-left:7vw;background:rgba(34,30,24,.72);border:1px solid rgba(255,220,160,.55);border-radius:24px;padding:34px 38px;backdrop-filter:blur(7px);box-shadow:0 25px 70px rgba(0,0,0,.35)}
@@ -63,7 +63,7 @@ button{cursor:pointer;border:0;border-radius:999px;background:linear-gradient(18
 #quest{border:2px solid rgba(255,170,60,.55)}
 
 /* First-minutes guide and traversal status: short, glanceable, never modal. */
-#guide{position:fixed;left:20px;bottom:20px;z-index:2;width:292px;padding:11px 14px;border-radius:12px;
+#guide{position:fixed;left:20px;bottom:58px;z-index:2;width:292px;padding:11px 14px;border-radius:12px;
  background:rgba(35,28,20,.82);border:1px solid rgba(255,202,106,.75);font:600 13px/1.45 system-ui;
  box-shadow:0 10px 28px rgba(0,0,0,.28);pointer-events:none}
 #guide b{display:block;color:#ffca6a;letter-spacing:.14em;font-size:11px;text-transform:uppercase}
@@ -71,4 +71,4 @@ button{cursor:pointer;border:0;border-radius:999px;background:linear-gradient(18
 #status-pill{position:fixed;left:50%;bottom:150px;transform:translateX(-50%);z-index:2;padding:7px 15px;border-radius:999px;
  background:rgba(22,58,70,.86);border:1px solid rgba(155,231,255,.7);font:700 13px system-ui;color:#dff6ff;
  pointer-events:none;white-space:nowrap}
-@media(max-width:900px){#guide{width:230px;bottom:14px}#status-pill{bottom:132px}}
+@media(max-width:900px){#guide{width:230px;bottom:58px}#status-pill{bottom:132px}#controls{display:none}#objective-pill{top:58px;max-width:88vw;font-size:14px;white-space:normal;text-align:center}#quest{top:124px}}
