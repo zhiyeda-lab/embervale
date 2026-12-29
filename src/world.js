@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 
 export const WORLD_R = 205;
+export const WATER_LEVEL = .55;
 export const LANDMARKS = [
   { id:'village', name:'Embervale Village', x:-98, z:58, icon:'⌂' },
   { id:'arch', name:'Pilgrim Arch', x:-38, z:18, icon:'∩' },
@@ -13,8 +14,8 @@ export const LANDMARKS = [
   { id:'tower', name:'Sunken Bell Tower', x:58, z:-128, icon:'♜' },
 ];
 export const ROUTE = [
-  [-98,72],[-82,48],[-58,30],[-38,18],[-12,28],[18,42],[48,58],[82,34],
-  [96,-6],[112,-48],[112,-72],[88,-104],[58,-118],[58,-128]
+  [-98,72],[-82,48],[-58,30],[-38,18],[-32,58],[16,58],[43,55.25],[70,58],[86,58],
+  [96,-6],[112,-48],[112,-66],[88,-104],[58,-118]
 ];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const smooth=(a,b,v)=>{const t=clamp((v-a)/(b-a),0,1);return t*t*(3-2*t)};
@@ -37,16 +38,17 @@ export function groundHeight(x,z){
 }
 // Mirror Lake bridge deck: visual planks span x 16..70 at deck-top height
 // 2.17..3.67 while the lakebed below sits near -2, so movement must ride
-// the deck, not the terrain. Approach ramps taper to the shore at x 4..16
-// and x 70..82. bridgeProfile is the single source for deck-top height,
+// the deck, not the terrain. Dry approach ramps now run from the west shore
+// (x -32, where the bank is dry) and to the east shore (x 86); the old x 4..82 ramps began below
+// the water line. bridgeProfile is the single source for deck-top height,
 // shared by the plank visuals and surfaceHeight below.
 function bridgeProfile(x){
-  if(x<16)return -0.72+(2.17+0.72)*smooth(4,16,x);
-  if(x>70)return 2.17+(0.45-2.17)*smooth(70,82,x);
+  if(x<16)return .62+(2.17-.62)*smooth(-32,16,x);
+  if(x>70)return 2.17+(.82-2.17)*smooth(70,86,x);
   return 2.17+Math.sin((x-16)/54*Math.PI)*1.5;
 }
 export function bridgeHeight(x,z){
-  if(x<4||x>82)return null;
+  if(x<-32||x>86)return null;
   const f=clamp((x-16)/54,0,1),zc=58-Math.sin(f*Math.PI)*3.5;
   if(Math.abs(z-zc)>3.1)return null;
   return bridgeProfile(x);
@@ -169,7 +171,7 @@ export function buildWorld(scene){
         col=mix(col,vec3(.95,.94,.9),foam*.5);
         gl_FragColor=vec4(col,clamp(.62+F*.55+foam*.45,0.,.97));}`
   }));
-  water.rotation.x=-Math.PI/2;water.position.set(48,.55,42);scene.add(water);
+  water.rotation.x=-Math.PI/2;water.position.set(48,WATER_LEVEL,42);scene.add(water);
   refs.animated.water=water;
 
   // Pilgrim Road: a pale ribbon laid over the heightfield.
@@ -192,7 +194,7 @@ export function buildWorld(scene){
     const a=rand()*Math.PI*2,r=25+rand()*165,x=Math.cos(a)*r,z=Math.sin(a)*r,h=groundHeight(x,z);
     if(h<1.4||h>24)continue;
     if(LANDMARKS.some(l=>Math.hypot(x-l.x,z-l.z)<17))continue;
-    if(ROUTE.some(([rx,rz])=>Math.hypot(x-rx,z-rz)<7))continue;
+    if(roadDistance(x,z)<7)continue; // keep the whole road, not only its control points, clear
     treeSpots.push([x,z,h,.75+rand()*.8]);
   }
   const trunk=new THREE.InstancedMesh(new THREE.CylinderGeometry(.32,.48,3,7),mat(0x6b4630),treeSpots.length);
@@ -206,7 +208,7 @@ export function buildWorld(scene){
     m4.compose(new THREE.Vector3(x,h+(3+6)*s,z),q,new THREE.Vector3(s,s,s));crown2.setMatrixAt(i,m4);
   });
   trunk.castShadow=crown.castShadow=crown2.castShadow=true;
-  for(const [x,z,h,sc] of treeSpots)colliders.push({x,z,r:.72*sc}); // pine trunks
+  for(const [x,z,h,sc] of treeSpots)colliders.push({x,z,r:.72*sc,h:10*sc}); // pine trunks
   {const cA=new THREE.Color(0x356b3d),cB=new THREE.Color(0x558a48),cC=new THREE.Color(0xd97742),tc=new THREE.Color();
    treeSpots.forEach(([x,z],i)=>{
      const nearGrove=Math.hypot(x+72,z+52)<42;
@@ -221,8 +223,11 @@ export function buildWorld(scene){
   for(let i=0;i<130;i++){
     const a=rand()*6.28,r=20+rand()*175,x=Math.cos(a)*r,z=Math.sin(a)*r,s=.5+rand()*2.2;
     e.set(rand()*3,rand()*3,rand()*3);q.setFromEuler(e);
-    m4.compose(new THREE.Vector3(x,groundHeight(x,z)+s*.3,z),q,new THREE.Vector3(s,s*.75,s));rocks.setMatrixAt(i,m4);
-    if(s>1&&roadDistance(x,z)>5)colliders.push({x,z,r:.85*s}); // big boulders only
+    // Rocks never sit on the road. A zero-scale instance keeps the seeded
+    // layout (and every later placement) identical to the original world.
+    const onRoad=roadDistance(x,z)<5.5;
+    m4.compose(new THREE.Vector3(x,groundHeight(x,z)+s*.3,z),q,onRoad?new THREE.Vector3(0,0,0):new THREE.Vector3(s,s*.75,s));rocks.setMatrixAt(i,m4);
+    if(!onRoad&&s>1)colliders.push({x,z,r:.85*s,h:1.6*s}); // big boulders only
   }
   rocks.castShadow=rocks.receiveShadow=true;scene.add(rocks);
 
@@ -340,7 +345,7 @@ export function buildWorld(scene){
       gc2.copy(gA).lerp(gB,rand());if(Math.hypot(x+72,z+52)<48&&rand()<.5)gc2.lerp(gC,.7);
       bCan.setColorAt(i*2,gc2);bCan.setColorAt(i*2+1,gc2.clone().offsetHSL(0,0,.05))});
     bTrunk.castShadow=bCan.castShadow=true;
-    for(const [x,z,sc] of spots)colliders.push({x,z,r:.85*sc}); // broadleaf trunks
+    for(const [x,z,sc] of spots)colliders.push({x,z,r:.85*sc,h:9*sc}); // broadleaf trunks
     if(bCan.instanceColor)bCan.instanceColor.needsUpdate=true;
     scene.add(bTrunk,bCan);
     // Bushes with berry tint variation.
@@ -373,7 +378,7 @@ export function buildWorld(scene){
       s=.8+rand()*2.1;e.set(rand(),rand()*3,rand());q.setFromEuler(e);
       m4.compose(new THREE.Vector3(x,groundHeight(x,z)+s*.42,z),q,new THREE.Vector3(s,s*.5,s));
       moss.setMatrixAt(i,m4);
-      if(s>1.1&&roadDistance(x,z)>5)colliders.push({x,z,r:.8*s})} // mossy boulders
+      if(s>1.1&&roadDistance(x,z)>5)colliders.push({x,z,r:.8*s,h:1.5*s})} // mossy boulders
     moss.castShadow=true;scene.add(moss);
     const scree=new THREE.InstancedMesh(new THREE.DodecahedronGeometry(.38,0),mat(0x8a7f72),260);
     for(let i=0;i<260;i++){const a=rand()*6.28,r=16+rand()*180,x=Math.cos(a)*r,z=Math.sin(a)*r,
@@ -409,13 +414,13 @@ export function buildWorld(scene){
       const x=base[0]+(rand()-.5)*10,z=base[1]+(rand()-.5)*10,h=groundHeight(x,z);if(h<1.3)continue;
       if(i%2){const stump=new THREE.Mesh(new THREE.CylinderGeometry(.75,.95,1.1,11),mat(0x7c5a3c));
         stump.position.set(x,h+.55,z);stump.castShadow=true;scene.add(stump);
-        colliders.push({x,z,r:.95});
+        colliders.push({x,z,r:.95,h:1.2});
         const rings=new THREE.Mesh(new THREE.CylinderGeometry(.68,.68,.1,11),mat(0xd9c49a));
         rings.position.set(x,h+1.12,z);scene.add(rings)}
       else{const log=new THREE.Mesh(new THREE.CylinderGeometry(.48,.58,5.6,10),mat(0x6b4630));
         const lry=rand()*6.28;
         log.position.set(x,h+.5,z);log.rotation.set(0,lry,Math.PI/2);log.castShadow=true;scene.add(log);
-        for(const lo of[-1.9,0,1.9])colliders.push({x:x+Math.cos(lry)*lo,z:z-Math.sin(lry)*lo,r:.62});
+        for(const lo of[-1.9,0,1.9])colliders.push({x:x+Math.cos(lry)*lo,z:z-Math.sin(lry)*lo,r:.62,h:1.2});
         const mossTop=new THREE.Mesh(new THREE.CylinderGeometry(.5,.5,5.2,10,1,false,0,2.2),mat(0x5a7242,.95));
         mossTop.position.copy(log.position);mossTop.rotation.copy(log.rotation);scene.add(mossTop)}}
   }
@@ -497,7 +502,7 @@ function hut(scene,x,z,ry,wall,roof){
   B(1.15,1.15,1.15,0x9b7a4e,-5.6,.58,1.4,.4);B(.9,.9,.9,0x8a623f,-5.5,1.6,1.45,-.25);
   for(let i=0;i<5;i++){B(.18,1.5,.18,timber,-7.6+i*1.7,.75,6.4);if(i<4){B(1.7,.16,.12,timber,-6.75+i*1.7,1.15,6.4);
     B(1.7,.16,.12,timber,-6.75+i*1.7,.55,6.4)}}
-  colliders.push({x,z,r:6});
+  colliders.push({x,z,r:6,h:12});
 }
 let glowTex=null;
 export function getGlowTex(){makeGlow(0xffffff,1,0);return glowTex}
@@ -522,7 +527,7 @@ function lantern(scene,refs,x,z){
   const cap=new THREE.Mesh(new THREE.ConeGeometry(.62,.5,8),mat(0x5a3a24));
   cap.position.set(x,groundHeight(x,z)+4.32,z);scene.add(cap);
   const glow=makeGlow(0xffa63d,4.6,.5);glow.position.copy(bulb.position);scene.add(glow);
-  colliders.push({x,z,r:.38});
+  colliders.push({x,z,r:.38,camera:false});
 }
 function buildVillage(scene,refs){
   hut(scene,-112,48,.4,0xf0dfbc,0xa64b32);hut(scene,-86,44,-.3,0xe8d3ae,0x7c4a2d);
@@ -557,7 +562,7 @@ function buildVillage(scene,refs){
       const neck=new THREE.Mesh(new THREE.CylinderGeometry(.24,.34,.5,10),mat(0x9c5a38));
       neck.position.set(sx,3.3,-1.05);g.add(neck)}
     B(2.2,.85,.14,0xf0dfbc,0,3.55,1.85);B(1.7,.16,.06,0x5a3a24,0,3.62,1.94);B(1.2,.14,.06,0x5a3a24,0,3.32,1.94);
-    colliders.push({x,z,r:3.4});
+    colliders.push({x,z,r:3.4,h:5});
   }
   // Cart, haystack, signpost, campfire ring, stepping stones.
   {const g=new THREE.Group();g.position.set(-89,groundHeight(-89,52),52);g.rotation.y=.8;scene.add(g);
@@ -585,11 +590,11 @@ function buildVillage(scene,refs){
   const fglow=makeGlow(0xff8c3a,7,.55);fglow.position.copy(fire.position);scene.add(fglow);
   refs.animated.campfire=fire;
   for(let i=0;i<7;i++)cyl(scene,.85,.95,.22,0xa89880,-98+Math.sin(i*1.7)*1.6,50+i*2.6,0,10);
-  colliders.push({x:-98,z:58,r:2.9});       // well
-  colliders.push({x:-89,z:52,r:2.6});       // cart
-  colliders.push({x:-116,z:58,r:2.7});      // haystack
-  colliders.push({x:-94,z:47,r:.4});        // signpost
-  colliders.push({x:-102,z:52,r:1.9});      // campfire ring
+  colliders.push({x:-98,z:58,r:2.9,h:7});       // well
+  colliders.push({x:-89,z:52,r:2.6,h:3});       // cart
+  colliders.push({x:-116,z:58,r:2.7,h:4});      // haystack
+  colliders.push({x:-94,z:47,r:.4,camera:false}); // signpost
+  colliders.push({x:-102,z:52,r:1.9,h:2});      // campfire ring
   for(const [x,z] of [[-98,50],[-90,58],[-106,58],[-93.5,68],[-82,52],[-114,62]])lantern(scene,refs,x,z);
 }
 function buildArch(scene){
@@ -639,10 +644,10 @@ function buildArch(scene){
     flag.position.set(fx,fy,1.55);flag.rotation.x=Math.PI;flag.scale.z=.25;g.add(flag)}
   // Steps through the arch.
   for(let i=0;i<4;i++)B(7.5,.32,1.5,0xa89880,0,.16+i*.05,-4.5+i*2.6);
-  colliders.push({x:-43,z:15,r:2.4},{x:-33,z:21,r:2.4});
+  colliders.push({x:-43,z:15,r:2.4,h:14},{x:-33,z:21,r:2.4,h:14});
   for(const sx of[-5,5])for(const [lx,lz,lr] of [[sx*1.55,2.6,.75],[sx*1.55,-2.8,.35]])
     colliders.push({x:-38+lx*Math.cos(.7)+lz*Math.sin(.7),
-                    z:18-lx*Math.sin(.7)+lz*Math.cos(.7),r:lr});
+                    z:18-lx*Math.sin(.7)+lz*Math.cos(.7),r:lr,h:14});
 }
 function buildGrove(scene,refs){
   for(let i=0;i<9;i++){const a=i/9*6.28;lantern(scene,refs,-72+Math.cos(a)*13,-52+Math.sin(a)*13)}
@@ -686,7 +691,7 @@ function buildGrove(scene,refs){
     s.rotation.set(rand()*3,rand()*3,0);scene.add(s)}
   const leaves=new THREE.Mesh(new THREE.CircleGeometry(9.5,26),mat(0xc97a3a,1));
   leaves.rotation.x=-Math.PI/2;leaves.position.set(-72,gy+.12,-52);leaves.receiveShadow=true;scene.add(leaves);
-  colliders.push({x:-72,z:-52,r:2});
+  colliders.push({x:-72,z:-52,r:2,h:9});
 }
 function buildWindmill(scene,refs){
   const wy=groundHeight(18,-72);
@@ -741,8 +746,8 @@ function buildWindmill(scene,refs){
   for(let i=0;i<3;i++){const sack=new THREE.Mesh(new THREE.SphereGeometry(.8,10,8),mat(0xd9c49a));
     sack.position.set(13.6+i*1.5,groundHeight(13.6+i*1.5,-67.6)+.62,-67.6);sack.scale.y=.8;scene.add(sack)}
   cyl(scene,.7,.58,1.5,0x7c4a2d,22.8,-68.2,0,12);cyl(scene,.7,.58,1.5,0x8a5a38,24,-69.4,0,12);
-  colliders.push({x:18,z:-72,r:5});
-  colliders.push({x:22.8,z:-68.2,r:.85},{x:24,z:-69.4,r:.85}); // barrels
+  colliders.push({x:18,z:-72,r:5,h:20});
+  colliders.push({x:22.8,z:-68.2,r:.85,h:1.6},{x:24,z:-69.4,r:.85,h:1.6}); // barrels
 }
 function buildShrine(scene,refs){
   const sy=groundHeight(112,-72);
@@ -760,7 +765,7 @@ function buildShrine(scene,refs){
     // Fluting strips.
     for(let j=0;j<4;j++){const fa=a+j*Math.PI/2;
       box(scene,.18,8,.18,0xa08b66,x+Math.cos(fa)*.92,z+Math.sin(fa)*.92,2.9)}
-    tops.push([x,z]);colliders.push({x,z,r:1.4})}
+    tops.push([x,z]);colliders.push({x,z,r:1.4,h:13})}
   for(let i=0;i<6;i++){const [x1,z1]=tops[i],[x2,z2]=tops[(i+1)%6];
     const mx=(x1+x2)/2,mz=(z1+z2)/2,len=Math.hypot(x2-x1,z2-z1),ang=Math.atan2(z2-z1,x2-x1);
     const beam=box(scene,len,.55,.7,0x8a7a68,mx,mz,12.15);beam.rotation.y=-ang;
@@ -780,8 +785,8 @@ function buildShrine(scene,refs){
     const s=new THREE.Mesh(new THREE.OctahedronGeometry(h*.55,0),
       mat(0x9be7ff,.2,{emissive:0x2e9fd8,emissiveIntensity:1,transparent:true,opacity:.9,flatShading:true}));
     s.position.set(x,groundHeight(x,z)+2+h*.7,z);s.scale.y=1.9;s.rotation.set((rand()-.5)*.5,rand()*3,(rand()-.5)*.5);
-    scene.add(s);colliders.push({x,z,r:.7})}
-  colliders.push({x:112,z:-72,r:3.2}); // main crystal + pedestal
+    scene.add(s);colliders.push({x,z,r:.7,h:3})}
+  colliders.push({x:112,z:-72,r:3.2,h:14}); // main crystal + pedestal
   // Rune ring + gold ring + stone lanterns.
   for(let i=0;i<24;i++){const a=i/24*6.28;
     const rune=box(scene,.85,.24,.34,0xffca6a,112+Math.cos(a)*7.6,-72+Math.sin(a)*7.6,2.05,-a);
@@ -794,7 +799,7 @@ function buildShrine(scene,refs){
     const bulb=new THREE.Mesh(new THREE.SphereGeometry(.46,11,9),
       mat(0xbfeaff,.3,{emissive:0x4db8e8,emissiveIntensity:1.9}));
     bulb.position.set(x,groundHeight(x,z)+3.15,z);scene.add(bulb);
-    cone(scene,.95,.8,0x5a6a7a,x,z,3.55,4);colliders.push({x,z,r:.85})}
+    cone(scene,.95,.8,0x5a6a7a,x,z,3.55,4);colliders.push({x,z,r:.85,h:4})}
 }
 function buildTower(scene,refs){
   const ty=groundHeight(58,-128);
@@ -865,7 +870,7 @@ function buildTower(scene,refs){
   for(let i=0;i<16;i++){const a=2.2+rand()*1.6,y=3+rand()*17,r=7.9-(y/30)*1.8;
     const s=new THREE.Mesh(new THREE.SphereGeometry(.42+rand()*.34,9,7),mat(i%4?0x4e7a3f:0xd97742,.95));
     s.position.set(58+Math.cos(a)*(r-.18),ty+y,-128+Math.sin(a)*(r-.18));s.scale.set(.8,.9,.8);scene.add(s)}
-  colliders.push({x:58,z:-128,r:8.5});
+  colliders.push({x:58,z:-128,r:8.5,h:32});
 }
 function buildBridge(scene){
   // Arched plank bridge on stone piers, rails, rope, end lanterns.
@@ -876,20 +881,20 @@ function buildBridge(scene){
     plank.position.y=y;plank.rotation.z=Math.cos(f*Math.PI)*.09;plank.rotation.y=(rand()-.5)*.03}
   // Approach ramps down to each shore, following bridgeProfile so the
   // visible planks match the walkable deck exactly.
-  for(const [x0,x1] of [[5,15],[71,81]])for(let i=0;i<6;i++){
-    const x=x0+(x1-x0)*i/5,y=bridgeProfile(x);
+  for(const [x0,x1,n] of [[-32,15,19],[71,86,8]])for(let i=0;i<n;i++){
+    const x=x0+(x1-x0)*i/(n-1),y=bridgeProfile(x);
     const ramp=box(scene,2.6,.34,6.4,i%2?0x8a623f:0x9b7a4e,x,58,0);
     ramp.position.y=y-.17;ramp.rotation.z=Math.atan2(bridgeProfile(x+1)-bridgeProfile(x-1),2);
     for(const dz of[-2.2,2.2]){const post=cyl(scene,.32,.4,3.4,0x77685c,x,58+dz,-1.2,8);
-      post.position.y=y-1.7;colliders.push({x,z:58+dz,r:.5,yMax:y-.5})}}
+      post.position.y=y-1.7;colliders.push({x,z:58+dz,r:.5,yMax:y-.5,camera:false})}}
   for(const f of[.12,.38,.62,.88]){const x=16+f*54,z=58-Math.sin(f*Math.PI)*3.5;
     cyl(scene,1.5,1.9,3.4,0x77685c,x,z-2.2,-1.2,10);cyl(scene,1.5,1.9,3.4,0x77685c,x,z+2.2,-1.2,10);
     box(scene,2.6,.6,6.8,0x8a7a68,x,z,.9);
-    colliders.push({x,z:z-2.2,r:1.9,yMax:1.2},{x,z:z+2.2,r:1.9,yMax:1.2},{x,z,r:1.6,yMax:1.2})}
+    colliders.push({x,z:z-2.2,r:1.9,yMax:1.2,camera:false},{x,z:z+2.2,r:1.9,yMax:1.2,camera:false},{x,z,r:1.6,yMax:1.2,camera:false})}
   for(const dz of[-3,3]){
     for(let i=0;i<9;i++){const f=i/8,x=17+f*52,z=58-Math.sin(f*Math.PI)*3.5+dz,y=2+Math.sin(f*Math.PI)*1.5;
       const post=cyl(scene,.17,.2,2.5,0x5a3a24,x,z,0,8);post.position.y=y+1.15;
-      colliders.push({x,z,r:.3,yMin:y-.3});
+      colliders.push({x,z,r:.3,yMin:y-.3,camera:false});
       const capB=new THREE.Mesh(new THREE.SphereGeometry(.26,9,7),mat(0xd9a441,.4,{metalness:.5}));
       capB.position.set(x,y+2.5,z);scene.add(capB)}
     for(let i=0;i<8;i++){const f1=i/8,f2=(i+1)/8;
@@ -907,14 +912,15 @@ function buildBridge(scene){
   // clip through the rails off the deck edge.
   for(const dz of[-3,3])for(let i=0;i<=32;i++){const f=i/32,x=17+f*52,
     z=58-Math.sin(f*Math.PI)*3.5+dz,y=2.17+Math.sin(f*Math.PI)*1.5;
-    colliders.push({x,z,r:.85,yMin:y-.6})}
+    colliders.push({x,z,r:.85,yMin:y-.6,camera:false})}
   for(const [x,z] of [[15,54.6],[15,61.4],[71,54.6],[71,61.4]]){
-    box(scene,1,2.1,1,0x77685c,x,z,0);
-    colliders.push({x,z,r:.85,yMax:groundHeight(x,z)+2.1});
+    const deckY=bridgeProfile(x),post=box(scene,1,2.1,1,0x77685c,x,z,0);
+    post.position.y=deckY+1.05;
+    colliders.push({x,z,r:.85,yMax:deckY+2.1,camera:false});
     const bulb=new THREE.Mesh(new THREE.SphereGeometry(.45,11,9),
       mat(0xffd98a,.35,{emissive:0xff9d2e,emissiveIntensity:2}));
-    bulb.position.set(x,groundHeight(x,z)+2.75,z);scene.add(bulb);
-    cone(scene,.9,.75,0x5a3a24,x,z,3.1,4);
+    bulb.position.set(x,deckY+2.75,z);scene.add(bulb);
+    const cap=cone(scene,.9,.75,0x5a3a24,x,z,3.1,4);cap.position.y=deckY+3.475;
     const gl=makeGlow(0xffa63d,5,.45);gl.position.copy(bulb.position);scene.add(gl)}
 }
 function buildBeacons(scene,refs){
@@ -954,7 +960,7 @@ function buildBeacons(scene,refs){
       scene.add(s)}
     for(let i=0;i<4;i++)cyl(scene,.26,.3,2.4,0x6b4630,x-3.6,z-1.6+i*.62,0,8).rotation.z=Math.PI/2;
     refs.beacons.push({name,x,z,flame,inner,beam,lit:false});
-    colliders.push({x,z,r:2.8},{x:x+3.4,z:z+1.5,r:.35});
+    colliders.push({x,z,r:2.8,h:12},{x:x+3.4,z:z+1.5,r:.35,camera:false});
   }
 }
 function buildCollectibles(scene,refs){
@@ -981,7 +987,7 @@ function buildCollectibles(scene,refs){
   }
 }
 export function animateWorld(refs,t,dt){
-  if(refs.animated.water){refs.animated.water.position.y=.55+Math.sin(t*1.3)*.07;
+  if(refs.animated.water){refs.animated.water.position.y=WATER_LEVEL+Math.sin(t*1.3)*.07;
     if(refs.animated.water.material.uniforms)refs.animated.water.material.uniforms.time.value=t}
   if(refs.grassTime)refs.grassTime.value=t;
   if(refs.animated.birds)for(const b of refs.animated.birds){

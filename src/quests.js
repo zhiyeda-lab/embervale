@@ -1,6 +1,6 @@
 // The five-task story that pulls the player across the whole crater.
 export const QUESTS=[
-  {title:'Speak with Elder Mara',body:'She waits by the village well in Embervale.',x:-98,z:58},
+  {title:'Speak with Elder Mara',body:'She waits by the village well in Embervale.',where:'Elder Mara',x:-98,z:54},
   {title:'Gather 3 ember shards',body:'Follow the amber ◆: Mirror Lake shore, Lantern Grove and Pilgrim Arch.',x:2,z:66},
   {title:'Light the two beacons',body:'Carry the shards to the West and East Beacons. Press E at each brazier.',x:-58,z:-18},
   {title:'Ring the Sunken Bell',body:'Climb to the bell tower in the north and press E at its door.',x:58,z:-120},

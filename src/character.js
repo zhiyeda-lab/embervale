@@ -64,15 +64,17 @@ export function buildPilgrim(){
   for(let i=0;i<3;i++){const bell=new THREE.Mesh(new THREE.SphereGeometry(.1,9,7),
     mat(0xd9a441,{metalness:.6,roughness:.35}));
     bell.position.set(.02+i*.16,.14-i*.05,.48);elbows.R.add(bell)}
-  part(elbows.R,new THREE.CylinderGeometry(.34,.38,.12,10),0x3a3630,.15,.6,.42);
+  // The lantern hangs from a pivot so it can swing behind the staff hand.
+  const lanternPivot=new THREE.Group();lanternPivot.position.set(.15,.27,.42);elbows.R.add(lanternPivot);
+  part(lanternPivot,new THREE.CylinderGeometry(.34,.38,.12,10),0x3a3630,0,.33,0);
   const lamp=new THREE.Mesh(new THREE.CylinderGeometry(.27,.31,.55,10),
     mat(0xffd98a,{emissive:0xff9d2e,emissiveIntensity:2.4}));
-  lamp.position.set(.15,.27,.42);elbows.R.add(lamp);
-  part(elbows.R,new THREE.ConeGeometry(.44,.34,10),0x3a3630,.15,.74,.42);
-  part(elbows.R,new THREE.CylinderGeometry(.36,.36,.1,10),0x3a3630,.15,-.04,.42);
+  lanternPivot.add(lamp);
+  part(lanternPivot,new THREE.ConeGeometry(.44,.34,10),0x3a3630,0,.47,0);
+  part(lanternPivot,new THREE.CylinderGeometry(.36,.36,.1,10),0x3a3630,0,-.31,0);
   for(let i=0;i<4;i++){const a=i/4*6.28+.4;
-    part(elbows.R,new THREE.BoxGeometry(.06,.58,.06),0x3a3630,.15+Math.cos(a)*.31,.27,.42+Math.sin(a)*.31)}
-  const glow=new THREE.PointLight(0xffb84d,14,17,1.8);glow.position.copy(lamp.position);elbows.R.add(glow);
+    part(lanternPivot,new THREE.BoxGeometry(.06,.58,.06),0x3a3630,Math.cos(a)*.31,0,Math.sin(a)*.31)}
+  const glow=new THREE.PointLight(0xffb84d,14,17,1.8);lanternPivot.add(glow);
   const legL=new THREE.Group(),legR=new THREE.Group();
   legL.position.set(-.34,1.02,0);legR.position.set(.34,1.02,0);body.add(legL,legR);
   const knees={};
@@ -94,57 +96,89 @@ export function buildPilgrim(){
     const panel=part(pivot,new THREE.BoxGeometry(.72,1.9,.07),i?0x2f5273:0x38618c,0,-.95,-.08);
     panel.rotation.x=.1;cloakPanels.push(pivot);
   }
-  return {group:g,body,armL,armR,legL,legR,lamp,elbows,knees,cloakPanels,scarfTail,phase:0,cloakVel:0,cloakAng:0};
+  return {group:g,body,armL,armR,legL,legR,lamp,lanternPivot,elbows,knees,cloakPanels,scarfTail,phase:0,cloakVel:0,cloakAng:0,pose:null};
 }
-export function animatePilgrim(p,speed,t,riding,vy=0,grounded=true,dt=.016){
+const clamp01=(v,a,b)=>Math.max(a,Math.min(b,v));
+const damp=(cur,target,rate,dt)=>cur+(target-cur)*(1-Math.exp(-rate*dt));
+// Every pose is written as a target and then damped, so idle, walk, run,
+// jump, fall, land and ride hand over to one another instead of snapping.
+export function animatePilgrim(p,speed,t,riding,vy=0,grounded=true,dt=.016,landDip=0,ridePhase=0){
   // Phase advances with distance so feet match ground speed (no skating).
   const run=speed>10.5,amp=Math.min(1,speed/8);
   p.phase+=dt*speed*(run?.62:.78);
   const ph=p.phase,air=!grounded&&!riding;
-  const hipAmp=run?.73:.42,kneeAmp=run?1.35:.66;
-  const legSwing=s=>Math.sin(ph+s)*hipAmp*amp;
-  const kneeBend=s=>Math.pow(Math.max(0,Math.sin(ph+s+1.9)),1.4)*kneeAmp*amp+.06;
+  const pose=p.pose||(p.pose={legL:0,legR:0,kneeL:0,kneeR:0,armL:0,armR:0,armLz:0,armRz:0,
+    elbowL:0,elbowR:0,bodyY:0,bodyX:0,bodyZ:0,bodyYaw:0});
+  const T=pose; // target values for this frame
+  T.armLz=0;T.armRz=0;
   if(riding){
-    p.legL.rotation.x=p.legR.rotation.x=-.85;
-    p.knees.L.rotation.x=p.knees.R.rotation.x=1.15;
-    p.armL.rotation.x=-.45+Math.sin(t*7)*.06;p.armR.rotation.x=-.55;
-    p.elbows.L.rotation.x=-.7;p.elbows.R.rotation.x=-.45;
-    p.body.position.y=Math.abs(Math.sin(t*7))*.07;p.body.rotation.x=.1;p.body.rotation.z=0;
+    const bob=Math.abs(Math.sin(ridePhase));
+    T.legL=T.legR=-.85;T.kneeL=T.kneeR=1.15;
+    T.armL=-.92+Math.sin(ridePhase)*.05;T.armR=-.92;
+    T.armLz=.3;T.armRz=-.3;                 // both hands meet the reins
+    T.elbowL=-.82;T.elbowR=-.82;
+    T.bodyY=bob*.09;T.bodyX=.1+Math.sin(ridePhase+1.1)*.035;T.bodyZ=0;T.bodyYaw=0;
   }else if(air){
     const rise=vy>1;
-    p.legL.rotation.x=rise?-.55:-.25;p.legR.rotation.x=rise?.3:.45;
-    p.knees.L.rotation.x=rise?.9:.45;p.knees.R.rotation.x=rise?.35:.8;
-    p.armL.rotation.x=rise?-2.2:-1.1;p.armR.rotation.x=rise?-1.7:-.8;
-    p.elbows.L.rotation.x=-.5;p.elbows.R.rotation.x=-.35;
-    p.body.position.y=0;p.body.rotation.x=rise?-.06:.14;p.body.rotation.z=Math.sin(t*3)*.04;
+    T.legL=rise?-.55:-.25;T.legR=rise?.3:.45;
+    T.kneeL=rise?.9:.45;T.kneeR=rise?.35:.8;
+    T.armL=rise?-2.2:-1.1;T.armR=rise?-1.7:-.8;
+    T.elbowL=-.5;T.elbowR=-.35;
+    T.bodyY=0;T.bodyX=rise?-.06:.14;T.bodyZ=Math.sin(t*3)*.04;T.bodyYaw=0;
   }else if(speed>.4){
-    p.legL.rotation.x=legSwing(0);p.legR.rotation.x=legSwing(Math.PI);
-    p.knees.L.rotation.x=kneeBend(0);p.knees.R.rotation.x=kneeBend(Math.PI);
-    p.armL.rotation.x=-legSwing(0)*.85;p.armR.rotation.x=-legSwing(Math.PI)*.55-.18;
-    p.elbows.L.rotation.x=-(run?1.45:.5)-Math.max(0,Math.sin(ph))*.35*amp;
-    p.elbows.R.rotation.x=-.42-Math.max(0,Math.sin(ph+Math.PI))*.2*amp;
-    p.body.position.y=Math.abs(Math.sin(ph))*(run?.16:.09)*amp;
-    p.body.rotation.x=run?.21:.07+speed*.006;
-    p.body.rotation.z=Math.sin(ph)*.045*amp;
-    p.body.rotation.y=Math.sin(ph)*.07*amp;
+    const hipAmp=run?.73:.42,kneeAmp=run?1.35:.66;
+    const swing=s=>Math.sin(ph+s)*hipAmp*amp;
+    const bend=s=>Math.pow(Math.max(0,Math.sin(ph+s+1.9)),1.4)*kneeAmp*amp+.06;
+    T.legL=swing(0);T.legR=swing(Math.PI);T.kneeL=bend(0);T.kneeR=bend(Math.PI);
+    T.armL=-swing(0)*.85;T.armR=-swing(Math.PI)*.55-.18;
+    T.elbowL=-(run?1.45:.5)-Math.max(0,Math.sin(ph))*.35*amp;
+    T.elbowR=-.42-Math.max(0,Math.sin(ph+Math.PI))*.2*amp;
+    T.bodyY=Math.abs(Math.sin(ph))*(run?.16:.09)*amp;
+    T.bodyX=run?.21:.07+speed*.006;T.bodyZ=Math.sin(ph)*.045*amp;T.bodyYaw=Math.sin(ph)*.07*amp;
   }else{
     const br=Math.sin(t*1.5);
-    p.legL.rotation.x=p.legR.rotation.x=0;
-    p.knees.L.rotation.x=p.knees.R.rotation.x=.05;
-    p.armL.rotation.x=Math.sin(t*1.5)*.05;p.armR.rotation.x=-.16+Math.sin(t*1.5+1)*.04;
-    p.elbows.L.rotation.x=-.22+br*.06;p.elbows.R.rotation.x=-.4;
-    p.body.position.y=br*.025;p.body.rotation.x=.02+br*.012;
-    p.body.rotation.z=Math.sin(t*.45)*.02;p.body.rotation.y=Math.sin(t*.3)*.05;
+    T.legL=T.legR=0;T.kneeL=T.kneeR=.05;
+    T.armL=Math.sin(t*1.5)*.05;T.armR=-.16+Math.sin(t*1.5+1)*.04;
+    T.elbowL=-.22+br*.06;T.elbowR=-.4;
+    T.bodyY=br*.025;T.bodyX=.02+br*.012;T.bodyZ=Math.sin(t*.45)*.02;T.bodyYaw=Math.sin(t*.3)*.05;
   }
-  // Cloak + scarf spring: lag behind speed/air, overshoot on stops.
-  const target=Math.min(.85,speed*.045)+(air?.45:0);
+  if(grounded&&!riding&&landDip>0){
+    // Landing: hips and knees absorb the impact while the torso dips.
+    T.legL-=landDip*1.2;T.legR-=landDip*1.2;T.kneeL+=landDip*2.2;T.kneeR+=landDip*2.2;
+    T.bodyY-=landDip*.3;T.bodyX+=landDip*.22;
+  }
+  const rate=air?15:riding?11:(speed>.4?19:10);
+  p.legL.rotation.x=damp(p.legL.rotation.x,T.legL,rate,dt);
+  p.legR.rotation.x=damp(p.legR.rotation.x,T.legR,rate,dt);
+  p.knees.L.rotation.x=damp(p.knees.L.rotation.x,T.kneeL,rate,dt);
+  p.knees.R.rotation.x=damp(p.knees.R.rotation.x,T.kneeR,rate,dt);
+  p.armL.rotation.x=damp(p.armL.rotation.x,T.armL,rate,dt);
+  p.armR.rotation.x=damp(p.armR.rotation.x,T.armR,rate,dt);
+  p.armL.rotation.z=damp(p.armL.rotation.z,T.armLz,rate,dt);
+  p.armR.rotation.z=damp(p.armR.rotation.z,T.armRz,rate,dt);
+  p.elbows.L.rotation.x=damp(p.elbows.L.rotation.x,T.elbowL,rate,dt);
+  p.elbows.R.rotation.x=damp(p.elbows.R.rotation.x,T.elbowR,rate,dt);
+  p.body.position.y=damp(p.body.position.y,T.bodyY,rate,dt);
+  p.body.rotation.x=damp(p.body.rotation.x,T.bodyX,rate,dt);
+  p.body.rotation.z=damp(p.body.rotation.z,T.bodyZ,rate,dt);
+  p.body.rotation.y=damp(p.body.rotation.y,T.bodyYaw,rate,dt);
+
+  // Cloak spring: lag behind speed/air, overshoot on stops, never fold into the pack.
+  const target=clamp01(speed*.045+(air?.45:0)+Math.max(0,-vy)*.012,.02,.8);
   p.cloakVel+=((target-p.cloakAng)*38-p.cloakVel*7)*dt;
-  p.cloakAng+=p.cloakVel*dt;
+  p.cloakAng=clamp01(p.cloakAng+p.cloakVel*dt,.02,.8);
   p.cloakPanels.forEach((panel,i)=>{
-    panel.rotation.x=p.cloakAng+Math.sin(t*3.1+i*1.3)*.05*(1+speed*.12);
-    panel.rotation.z=Math.sin(t*2.3+i*2.1)*.05*(1+speed*.1);
+    panel.rotation.x=clamp01(p.cloakAng+Math.sin(t*3.1+i*1.3)*.05*(1+speed*.12),.05,.86);
+    panel.rotation.z=clamp01(Math.sin(t*2.3+i*2.1)*.05*(1+speed*.1),-.2,.2);
   });
-  p.scarfTail.rotation.x=.12+p.cloakAng*.8+Math.sin(t*4.2)*.08*(1+speed*.15);
+  // The scarf tail sits in front of the body, so it swings away from the chest.
+  const scarfX=clamp01(-.1-p.cloakAng*.35+Math.sin(t*4.2)*.07*(1+speed*.15),-.55,-.04);
+  p.scarfTail.rotation.x=damp(p.scarfTail.rotation.x,scarfX,10,dt);
+  p.scarfTail.rotation.z=damp(p.scarfTail.rotation.z,clamp01(.18+Math.sin(t*2.6)*.06,-.1,.32),8,dt);
+  // Lantern pendulum: trails the staff hand and settles after jumps.
+  const lampX=clamp01(speed*.021+Math.max(-.3,Math.min(.3,vy*.014)),-.42,.42)+Math.sin(ph)*.05*amp;
+  p.lanternPivot.rotation.x=damp(p.lanternPivot.rotation.x,lampX,8,dt);
+  p.lanternPivot.rotation.z=damp(p.lanternPivot.rotation.z,Math.sin(t*1.9)*.035*(1+speed*.08),8,dt);
 }
 export function buildStag(){
   const g=new THREE.Group(),body=new THREE.Group();body.position.y=2.15;g.add(body);
@@ -232,11 +266,18 @@ export function buildStag(){
   part(body,new THREE.SphereGeometry(.3,10,8),0xf4ead2,0,-.28,-2.42);
   return {group:g,body,legs,head};
 }
-export function animateStag(s,speed,t){
-  const amp=Math.min(1,speed/16),ph=t*(speed>13?11:7);
-  s.legs[0].rotation.x=Math.sin(ph)*.85*amp;s.legs[3].rotation.x=Math.sin(ph)*.85*amp;
-  s.legs[1].rotation.x=Math.sin(ph+Math.PI)*.85*amp;s.legs[2].rotation.x=Math.sin(ph+Math.PI)*.85*amp;
-  s.body.position.y=2.15+Math.abs(Math.sin(ph))*.22*amp;
+export function animateStag(s,speed,t,dt=.016){
+  // Distance-driven gait: the walk uses diagonal pairs; the gallop gathers
+  // hind then front legs. Both blend continuously with speed.
+  const amp=Math.min(1,speed/16),g=clamp01((speed-12)/4,0,1);
+  if(!s.phase)s.phase=0;
+  s.phase+=dt*speed*(g>0?2*Math.PI/9:2*Math.PI/6.5);
+  const ph=s.phase;
+  const walk=[Math.sin(ph),Math.sin(ph+Math.PI),Math.sin(ph+Math.PI),Math.sin(ph)];
+  const gallop=[Math.sin(ph),Math.sin(ph+.55),Math.sin(ph+Math.PI),Math.sin(ph+Math.PI+.55)];
+  for(let i=0;i<4;i++)s.legs[i].rotation.x=(walk[i]+(gallop[i]-walk[i])*g)*.85*amp;
+  s.body.position.y=2.15+Math.abs(Math.sin(ph))*(.16+.1*g)*amp;
+  s.body.rotation.x=Math.sin(ph+.6)*.07*g*amp;
   s.head.rotation.x=.55+Math.sin(ph*2)*.06*amp;
 }
 const NPC_LOOKS=[[0xc94f4f,0xe8b84b],[0x5d7a45,0x8a623f],[0x7a4a8c,0xf0dfbc],[0x3f7f8c,0xc94f4f],[0xd97742,0x38618c]];
