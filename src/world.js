@@ -1043,30 +1043,102 @@ function hut(scene,x,z,ry,wall,roof){
   // Walls with color bands.
   const body=B(9,5.2,8,wall,0,3.4,0);body.castShadow=true;
   B(9.15,.5,8.15,0xd9c49a,0,1.25,0);B(9.15,.4,8.15,0xcbb489,0,5.7,0);
+  // Jettied upper storey: upper walls step out over the lower, carried on
+  // timber corbels, with alternating stone quoins up each corner.
+  B(9.55,1.7,8.55,wall,0,5.05,0);
+  B(9.7,.3,8.7,timber,0,4.18,0);
+  for(let i=-3;i<=3;i++){if(!i)continue;
+    B(.3,.75,.34,timber,i*1.35,3.82,4.32,0,0,.5);B(.3,.75,.34,timber,i*1.35,3.82,-4.32,0,0,-.5)}
+  for(const sx of[-4.62,4.62])for(const sz of[-4.12,4.12])
+    for(let i=0;i<6;i++)B(.62,.62,.62,i%2?0x9c8f7a:0x8a7a68,sx,1.35+i*.68,sz);
   // Timber frame: corner + mid posts, beams, braces.
   for(const sx of[-4.45,0,4.45])for(const sz of[-3.95,3.95])B(.34,5.2,.34,timber,sx,3.4,sz);
   for(const sz of[-3.95,3.95]){B(9.2,.34,.3,timber,0,5.95,sz);B(9.2,.3,.3,timber,0,.95,sz);
     for(const sx of[-3.4,3.4])B(.22,2.2,.22,timber,sx,4.9,sz,0,sx>0?.7:-.7)}
   for(const sx of[-4.45,4.45]){B(.3,.34,8.2,timber,sx,5.95,0);
     for(const sz of[-2.6,2.6])B(.22,2.2,.22,timber,sx,4.9,sz,0,0,sz>0?.7:-.7)}
-  // Layered roof: eaves, main cone, tile ribs, ridge, finial.
-  const eave=new THREE.Mesh(new THREE.ConeGeometry(8.1,1.5,4),roofMat(roof));eave.position.y=6.6;
-  eave.rotation.y=Math.PI/4;eave.scale.z=.9;eave.castShadow=true;g.add(eave);
-  const top=new THREE.Mesh(new THREE.ConeGeometry(7.3,4.4,4),roofMat(roof));top.position.y=8.6;
-  top.rotation.y=Math.PI/4;top.scale.z=.88;top.castShadow=true;g.add(top);
-  const top2=new THREE.Mesh(new THREE.ConeGeometry(4.6,2.6,4),roofMat(roof));top2.position.y=10.2;
-  top2.rotation.y=Math.PI/4;top2.scale.z=.88;g.add(top2);
-  B(.5,.5,3.4,0x6e3826,0,11.35,0);SP(.42,0xd9a441,0,11.85,0,1,{emissive:0xff9d2e,emissiveIntensity:.5});
-  for(let i=-3;i<=3;i++){if(!i)continue;B(.16,4.6,.16,0x000000,i*1.35,8.35,3.35-Math.abs(i)*.42,0,i*.16,.62)
-    .material=roofMat(roof);g.children[g.children.length-1].material.color.offsetHSL(0,0,-.07)}
+  // Gable roof with a sagging profile: steep at the ridge, easing out to
+  // a deep overhang. Tiles are laid one by one (instanced) following the
+  // curve, each tinted a little differently, a few gone mossy.
+  const RW=5.35,RD=5.15,EY=6.05,RY=10.35; // half width/depth, eave/ridge height
+  const prof=t=>RY-(RY-EY)*Math.pow(t,.7);       // t: 0 ridge -> 1 eave
+  const slopeAt=t=>Math.atan2((RY-EY)*.7*Math.pow(Math.max(t,.02),-.3),RD);
+  // Roof deck under the tiles (both slopes, segmented along the curve).
+  for(const sgn of[1,-1]){
+    const seg=9,pos=[],idx=[];
+    for(let i=0;i<=seg;i++){const t=i/seg,y=prof(t)-.14,z=sgn*RD*t;
+      pos.push(-RW,y,z,RW,y,z)}
+    for(let i=0;i<seg;i++){const a=i*2;
+      if(sgn>0)idx.push(a,a+1,a+2,a+1,a+3,a+2);else idx.push(a,a+2,a+1,a+1,a+2,a+3)}
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+    geo.setIndex(idx);geo.computeVertexNormals();
+    const deck=new THREE.Mesh(geo,mat(0x4a3826));deck.castShadow=true;deck.receiveShadow=true;g.add(deck);
+    // Fascia + gutter along the eave, soffit tucked under the overhang.
+    B(RW*2,.34,.18,timber,0,EY-.12,sgn*(RD+.02));
+    const gut=CY(.17,.17,RW*2,0x3a3630,0,EY-.34,sgn*(RD+.1),10,Math.PI/2);gut.rotation.z=Math.PI/2;
+    B(RW*2,.12,1.15,0x6b4a2e,0,EY-.3,sgn*(RD-.55));
+  }
+  // Laid tiles: rows down each slope, staggered, following the sag.
+  {
+    const rows=9,cols=15,per=rows*cols;
+    const tileGeo=new THREE.CylinderGeometry(.42,.42,.86,7,1,false,0,Math.PI);
+    const tiles=new THREE.InstancedMesh(tileGeo,
+      new THREE.MeshStandardMaterial({roughness:.94,map:roofTex()}),per*2);
+    const m4=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),
+      v=new THREE.Vector3(),sc=new THREE.Vector3(1,1,1),base=new THREE.Color(roof),col=new THREE.Color();
+    let n=0;
+    for(const sgn of[1,-1])for(let r=0;r<rows;r++){
+      const t=(r+.5)/rows,y=prof(t),z=sgn*RD*t,ang=slopeAt(t);
+      for(let c=0;c<cols;c++){
+        const x=-RW+.42+(c+(r%2?.5:0))*(RW*2-.6)/cols;
+        e.set(sgn>0?Math.PI/2-ang:-(Math.PI/2-ang),0,Math.PI/2,'YXZ');
+        if(sgn<0)e.set(-(Math.PI/2-ang),Math.PI,Math.PI/2,'YXZ');
+        q.setFromEuler(e);v.set(x,y+.05,z);
+        m4.compose(v,q,sc);tiles.setMatrixAt(n,m4);
+        col.copy(base).offsetHSL((rand()-.5)*.015,(rand()-.5)*.06,(rand()-.5)*.09);
+        if(rand()<.07)col.lerp(new THREE.Color(0x5d7a45),.55); // mossy tile
+        tiles.setColorAt(n,col);n++;
+      }
+    }
+    tiles.castShadow=true;tiles.receiveShadow=true;g.add(tiles);
+  }
+  // Ridge roll with end caps and a small finial.
+  const ridge=CY(.34,.34,RW*2+.3,roof,0,RY+.12,0,12,Math.PI/2);ridge.rotation.z=Math.PI/2;
+  ridge.material=roofMat(roof);
+  for(const sx of[-RW-.12,RW+.12])SP(.4,roof,sx,RY+.12,0,.9).material=roofMat(roof);
+  SP(.34,0xd9a441,0,RY+.72,0,1,{emissive:0xff9d2e,emissiveIntensity:.5});
+  CY(.09,.13,.6,timber,0,RY+.32,0,8);
+  // Gable ends: plaster triangle, timber bargeboards tracing the sag,
+  // a small round window under the peak.
+  for(const sx of[-4.55,4.55]){
+    const shape=new THREE.Shape();
+    shape.moveTo(-4.28,5.85);shape.lineTo(4.28,5.85);
+    for(let i=1;i<=8;i++){const t=1-i/8;shape.lineTo(RD*t-.75,prof(t)-.05)}
+    for(let i=1;i<=8;i++){const t=i/8;shape.lineTo(-(RD*t-.75),prof(t)-.05)}
+    shape.closePath();
+    const gab=new THREE.Mesh(new THREE.ExtrudeGeometry(shape,{depth:.3,bevelEnabled:false}),mat(wall));
+    gab.rotation.y=Math.PI/2;gab.position.x=sx-.15;gab.castShadow=true;g.add(gab);
+    for(const sgn of[1,-1])for(let i=0;i<5;i++){
+      const t0=i/5,t1=(i+1)/5,tm=(t0+t1)/2;
+      const len=Math.hypot(RD/5,prof(t0)-prof(t1))+.15;
+      const bb=B(.2,.3,len,timber,sx+(sx>0?.62:-.62),(prof(t0)+prof(t1))/2+.02,sgn*RD*tm,0,0,0);
+      bb.rotation.x=sgn*slopeAt(tm);
+    }
+    const gw=new THREE.Mesh(new THREE.CylinderGeometry(.5,.5,.18,16),
+      mat(0xffd98a,.4,{emissive:0xffa63d,emissiveIntensity:1}));
+    gw.rotation.z=Math.PI/2;gw.position.set(sx+(sx>0?.2:-.2),8.1,0);g.add(gw);
+    const gr=new THREE.Mesh(new THREE.TorusGeometry(.54,.1,8,18),mat(timber));
+    gr.rotation.y=Math.PI/2;gr.position.copy(gw.position);g.add(gr);
+  }
   // Chimney with cap + smoke puffs (static, soft).
-  B(1.1,3.2,1.1,0xa85a3a,2.9,9.6,-1.8);B(1.5,.4,1.5,0x8a4a32,2.9,11.3,-1.8);
-  for(let i=0;i<3;i++)SP(.34+i*.17,0xf4e8d8,2.9+i*.42,12+i*.7,-1.8,.7,{transparent:true,opacity:.3-i*.07});
+  B(1.15,3.6,1.15,0x8a7a68,2.9,9.5,-1.8);B(1.55,.38,1.55,0x77685c,2.9,11.42,-1.8);B(.8,.5,.8,0x5d4a38,2.9,11.8,-1.8);
+  for(let i=0;i<3;i++)SP(.34+i*.17,0xf4e8d8,2.9+i*.42,12.35+i*.7,-1.8,.7,{transparent:true,opacity:.3-i*.07});
   // Dormer on front slope.
-  B(1.7,1.7,1.4,wall,-2.4,7.6,3.1);const dr=new THREE.Mesh(new THREE.ConeGeometry(1.5,1.1,4),roofMat(roof));
-  dr.position.set(-2.4,8.95,3.1);dr.rotation.y=Math.PI/4;g.add(dr);
-  B(.95,1.05,.16,0xffd98a,-2.4,7.6,3.85,0,0,0,{emissive:0xffa63d,emissiveIntensity:1.1});
-  B(1.15,.16,.2,timber,-2.4,8.2,3.85);B(1.15,.16,.2,timber,-2.4,7,3.85);
+  B(1.7,1.9,1.5,wall,-2.4,7.35,3.15);const dr=new THREE.Mesh(new THREE.ConeGeometry(1.5,1.1,4),roofMat(roof));
+  dr.position.set(-2.4,8.75,3.15);dr.rotation.y=Math.PI/4;g.add(dr);
+  B(.95,1.05,.16,0xffd98a,-2.4,7.4,3.95,0,0,0,{emissive:0xffa63d,emissiveIntensity:1.1});
+  B(1.15,.16,.2,timber,-2.4,8,3.95);B(1.15,.16,.2,timber,-2.4,6.8,3.95);
   // Door: frame, lintel, planks, handle, steps, lantern.
   B(2.1,4.4,.3,timber,0,2.95,4.02);B(1.7,3.9,.24,0x6b4630,0,2.75,4.12);
   for(const dx of[-.42,0,.42])B(.1,3.1,.06,dark,dx,2.45,4.26);
