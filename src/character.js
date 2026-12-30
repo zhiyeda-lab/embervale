@@ -1,4 +1,4 @@
-// The pilgrim and the ember stag: low-poly figures built from primitives,
+// The pilgrim and the ember stag: sculpted procedural figures (v2),
 // animated procedurally so the walk, run and gallop need no asset files.
 import * as THREE from 'three';
 // Procedural material detail for figures: woven fabric, fur, leather and
@@ -89,73 +89,147 @@ function mat(color,extra={}){
 function part(parent,geo,color,x,y,z){
   const m=new THREE.Mesh(geo,mat(color));m.position.set(x,y,z);m.castShadow=true;parent.add(m);return m;
 }
+// Sculpted-form helpers (v2): smooth ellipsoids, tapered curved tubes and
+// lathe profiles replace the old low-segment primitives, so figures read as
+// modelled forms rather than stacked boxes/cones. Proportions and the
+// SDF-sculpting approach were studied from the MIT-licensed
+// threejs-procedural-animals project; all geometry here is original code.
+function ell(parent,color,x,y,z,rx,ry,rz,seg=28){
+  const m=part(parent,new THREE.SphereGeometry(1,seg,Math.max(12,seg*2/3|0)),color,x,y,z);
+  m.scale.set(rx,ry,rz);return m;
+}
+function capsule(parent,color,x,y,z,r,len,seg=18){
+  return part(parent,new THREE.CapsuleGeometry(r,len,8,seg),color,x,y,z);
+}
+// Tube along a curve with radius tapering r0->r1 (necks, antlers, tails).
+function taperedTube(parent,color,pts,r0,r1,seg=40,radial=14){
+  const curve=new THREE.CatmullRomCurve3(pts.map(p=>new THREE.Vector3(...p)));
+  const frames=curve.computeFrenetFrames(seg,false),pos=[],norm=[],uv=[],idx=[];
+  for(let i=0;i<=seg;i++){
+    const t=i/seg,c=curve.getPointAt(t),r=r0+(r1-r0)*t;
+    const N=frames.normals[i],B=frames.binormals[i];
+    for(let j=0;j<=radial;j++){
+      const a=j/radial*Math.PI*2,sin=Math.sin(a),cos=Math.cos(a);
+      const nx=cos*N.x+sin*B.x,ny=cos*N.y+sin*B.y,nz=cos*N.z+sin*B.z;
+      pos.push(c.x+r*nx,c.y+r*ny,c.z+r*nz);norm.push(nx,ny,nz);uv.push(j/radial*2,t*3);
+    }
+  }
+  for(let i=0;i<seg;i++)for(let j=0;j<radial;j++){
+    const a=i*(radial+1)+j,b=a+radial+1;idx.push(a,b,a+1,b,b+1,a+1);
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute('normal',new THREE.Float32BufferAttribute(norm,3));
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geo.setIndex(idx);
+  const m=new THREE.Mesh(geo,mat(color));m.castShadow=true;parent.add(m);return m;
+}
+// Lathe profile [[r,y],...] with optional wavy hem / z squash.
+function lathe(parent,color,profile,x,y,z,{seg=36,squashZ=1,wave=0}={}){
+  const pts=profile.map(p=>new THREE.Vector2(Math.max(.001,p[0]),p[1]));
+  const geo=new THREE.LatheGeometry(pts,seg);
+  if(wave){
+    const pa=geo.attributes.position;
+    for(let i=0;i<pa.count;i++){
+      const px=pa.getX(i),py=pa.getY(i),pz=pa.getZ(i);
+      const a=Math.atan2(pz,px),r=Math.hypot(px,pz);
+      const hem=Math.max(0,1-Math.abs(py-profile[0][1])/.5);
+      const nr=r*(1+Math.sin(a*7)*wave*hem);
+      pa.setX(i,Math.cos(a)*nr);pa.setZ(i,Math.sin(a)*nr);
+      pa.setY(i,py+Math.cos(a*7)*wave*.35*hem);
+    }
+    geo.computeVertexNormals();
+  }
+  const m=part(parent,geo,color,x,y,z);m.scale.z=squashZ;return m;
+}
+function roundedBox(parent,color,x,y,z,w,h,d){
+  const m=ell(parent,color,x,y,z,w/2,h/2,d/2,24);
+  m.geometry=new THREE.BoxGeometry(w,h,d,4,4,4);
+  const pa=m.geometry.attributes.position,v=new THREE.Vector3();
+  for(let i=0;i<pa.count;i++){v.fromBufferAttribute(pa,i);
+    const s=1-.16*Math.pow(Math.max(Math.abs(v.x)/(w/2),Math.abs(v.y)/(h/2),Math.abs(v.z)/(d/2)),3);
+    pa.setXYZ(i,v.x,v.y,v.z);}
+  m.geometry.computeVertexNormals();m.scale.set(1,1,1);return m;
+}
+
 export function buildPilgrim(){
   const g=new THREE.Group(),body=new THREE.Group();g.add(body);
-  const cloak=part(body,new THREE.ConeGeometry(.98,1.85,16,1,true),0x38618c,0,1.95,-.14);
-  cloak.scale.z=.8;cloak.material.side=THREE.DoubleSide;
-  const hem=part(body,new THREE.CylinderGeometry(1.0,1.12,.3,16,1,true),0x2f5273,0,1.08,-.14);
-  hem.scale.z=.82;hem.material.side=THREE.DoubleSide;
-  const capelet=part(body,new THREE.ConeGeometry(.92,.95,16),0x466f96,0,2.42,0);capelet.scale.z=.85;
-  part(body,new THREE.TorusGeometry(.72,.1,8,20),0xd9a441,0,1.78,0).rotation.x=Math.PI/2; // belt trim
-  part(body,new THREE.BoxGeometry(.34,.26,.14),0xd9a441,0,1.78,.78);                     // buckle
+  // Cloak: lathe profile with wavy hem, shoulders flowing into the skirt.
+  const cloak=lathe(body,0x38618c,[[1.06,0],[1.02,.35],[.88,.95],[.72,1.45],[.6,1.8],[.42,2.02],[.001,2.12]],
+    0,.98,-.12,{squashZ:.82,wave:.045});
+  cloak.material.side=THREE.DoubleSide;
+  lathe(body,0x2f5273,[[1.1,0],[1.06,.22],[.98,.4]],0,.96,-.12,{squashZ:.84,wave:.04}).material.side=THREE.DoubleSide;
+  ell(body,0x466f96,0,2.52,-.02,.78,.52,.62);                       // chest/shoulders
+  ell(body,0x38618c,0,2.05,.08,.62,.62,.5);                          // belly under cloak front
+  part(body,new THREE.TorusGeometry(.66,.1,12,32),0xd9a441,0,1.82,0).rotation.x=Math.PI/2;
+  roundedBox(body,0xd9a441,0,1.82,.66,.36,.28,.16);
   const pendant=new THREE.Mesh(new THREE.OctahedronGeometry(.17),
     mat(0xffa63d,{emissive:0xff7b1c,emissiveIntensity:1.5}));
-  pendant.position.set(0,2.32,.72);pendant.scale.y=1.4;body.add(pendant);
-  part(body,new THREE.SphereGeometry(.52,18,14),0xf0c8a0,0,3.05,0);              // head
-  part(body,new THREE.SphereGeometry(.13,10,8),0xe8b48c,0,2.98,.5);              // nose
-  for(const sx of[-1,1]){part(body,new THREE.SphereGeometry(.075,8,8),0x241812,sx*.19,3.14,.47);
-    const blush=part(body,new THREE.SphereGeometry(.11,8,6),0xe89a7a,sx*.34,2.94,.42);blush.scale.z=.45;
-    const hair=part(body,new THREE.SphereGeometry(.3,10,8),0x5a3a24,sx*.42,2.92,-.12);hair.scale.set(.55,1.25,.8)}
-  part(body,new THREE.ConeGeometry(.95,.78,16),0xe8b84b,0,3.58,0);               // pilgrim hat
-  part(body,new THREE.CylinderGeometry(1.02,1.06,.14,18),0xd9a441,0,3.3,0);
-  part(body,new THREE.TorusGeometry(.58,.09,8,18),0xc94f4f,0,3.42,0).rotation.x=Math.PI/2;
-  const feather=part(body,new THREE.ConeGeometry(.13,.95,7),0x3f7f8c,.62,3.85,-.1);
-  feather.rotation.z=-.55;feather.scale.z=.35;
-  const scarf=part(body,new THREE.TorusGeometry(.48,.18,9,20),0xc94f4f,0,2.72,0);
+  pendant.position.set(0,2.36,.66);pendant.scale.y=1.4;body.add(pendant);
+  // Head: shaped skull, cheeks, jaw, ears, brows, hair mass.
+  ell(body,0xf0c8a0,0,3.08,0,.5,.56,.5,32);
+  ell(body,0xf0c8a0,0,2.82,.14,.36,.34,.36);                         // jaw/chin
+  for(const sx of[-1,1]){
+    ell(body,0xf0c8a0,sx*.3,2.96,.34,.2,.18,.16);                    // cheeks
+    ell(body,0xe8b48c,sx*.52,3.08,0,.09,.16,.13);                    // ears
+    const eye=ell(body,0x241812,sx*.19,3.16,.46,.075,.09,.05);
+    ell(body,0xffffff,sx*.21,3.2,.5,.028,.028,.02,10);
+    const brow=capsule(body,0x5a3a24,sx*.2,3.3,.46,.035,.16,10);
+    brow.rotation.z=Math.PI/2+sx*.18;brow.rotation.y=sx*-.25;
+    const blush=ell(body,0xe89a7a,sx*.34,2.96,.4,.12,.09,.05);blush.rotation.y=sx*.5;
+    const hair=ell(body,0x5a3a24,sx*.44,2.9,-.14,.2,.52,.34);hair.rotation.z=sx*.12;
+  }
+  ell(body,0xe8b48c,0,3.0,.52,.11,.16,.13);                          // nose
+  const mouth=capsule(body,0xb06a5a,0,2.82,.46,.03,.14,10);mouth.rotation.z=Math.PI/2;
+  ell(body,0x5a3a24,0,3.34,-.16,.52,.34,.5);                         // hair cap under hat
+  // Pilgrim hat: curved lathe brim + soft crown.
+  lathe(body,0xd9a441,[[1.08,0],[1.02,.05],[.72,.12],[.56,.2]],0,3.3,0,{squashZ:.94});
+  lathe(body,0xe8b84b,[[.58,0],[.6,.22],[.48,.52],[.26,.74],[.001,.82]],0,3.38,0,{squashZ:.92});
+  part(body,new THREE.TorusGeometry(.58,.09,12,32),0xc94f4f,0,3.46,0).rotation.x=Math.PI/2;
+  const feather=taperedTube(body,0x3f7f8c,[[.55,3.5,-.08],[.78,3.95,-.14],[.95,4.3,-.2]],.1,.02,20,10);
+  feather.scale.z=.45;
+  const scarf=part(body,new THREE.TorusGeometry(.46,.19,14,32),0xc94f4f,0,2.74,0);
   scarf.rotation.x=Math.PI/2.25;
-  const scarfTail=part(body,new THREE.BoxGeometry(.34,1.05,.1),0xc94f4f,.42,2.18,.55);
+  const scarfTail=roundedBox(body,0xc94f4f,.42,2.18,.55,.36,1.05,.12);
   scarfTail.rotation.z=.18;scarfTail.rotation.x=.12;
-  part(body,new THREE.BoxGeometry(.36,.16,.12),0xd9825c,.5,1.72,.6).rotation.z=.18;
-  // Backpack: body, flap, straps, bedroll, canteen, scroll tube, hanging mug.
-  part(body,new THREE.BoxGeometry(.88,1.08,.52),0x8a623f,0,2.02,-.74);
-  part(body,new THREE.BoxGeometry(.94,.42,.58),0x6b4630,0,2.5,-.74);
-  for(const sx of[-.26,.26])part(body,new THREE.BoxGeometry(.13,1.05,.08),0x4a3826,sx,2.02,-1.02);
-  part(body,new THREE.CylinderGeometry(.3,.3,.95,11),0x5d7a45,0,2.88,-.74).rotation.z=Math.PI/2;
-  for(const sx of[-.32,.32])part(body,new THREE.TorusGeometry(.31,.05,7,14),0x4a3826,sx,2.88,-.74).rotation.y=Math.PI/2;
-  part(body,new THREE.CylinderGeometry(.17,.19,.5,10),0x3f7f8c,.58,1.78,-.78);
-  part(body,new THREE.CylinderGeometry(.09,.09,.16,8),0xd9a441,.58,2.1,-.78);
-  const scroll=part(body,new THREE.CylinderGeometry(.13,.13,1.05,9),0xf0dfbc,-.58,2.25,-.78);
-  scroll.rotation.z=.22;
-  part(body,new THREE.CylinderGeometry(.14,.11,.24,10),0xb06a42,-.55,1.52,-.82);
+  roundedBox(body,0xd9825c,.5,1.7,.58,.38,.18,.14).rotation.z=.18;
+  // Backpack: rounded forms, bedroll, canteen, scroll, mug.
+  roundedBox(body,0x8a623f,0,2.02,-.74,.92,1.12,.54);
+  ell(body,0x6b4630,0,2.52,-.74,.5,.26,.32);
+  for(const sx of[-.26,.26])roundedBox(body,0x4a3826,sx,2.02,-1.02,.14,1.05,.09);
+  capsule(body,0x5d7a45,0,2.9,-.74,.3,.55).rotation.z=Math.PI/2;
+  for(const sx of[-.32,.32])part(body,new THREE.TorusGeometry(.31,.05,10,24),0x4a3826,sx,2.9,-.74).rotation.y=Math.PI/2;
+  capsule(body,0x3f7f8c,.58,1.78,-.78,.18,.3);
+  capsule(body,0xd9a441,.58,2.08,-.78,.09,.08);
+  const scroll=capsule(body,0xf0dfbc,-.58,2.25,-.78,.13,.8);scroll.rotation.z=.22;
+  capsule(body,0xb06a42,-.55,1.52,-.82,.13,.14);
   const armL=new THREE.Group(),armR=new THREE.Group();
   armL.position.set(-.78,2.45,0);armR.position.set(.78,2.45,0);body.add(armL,armR);
   const elbows={};
   for(const [arm,sx] of [[armL,-1],[armR,1]]){
-    part(arm,new THREE.SphereGeometry(.3,12,10),0x466f96,0,-.05,0);              // shoulder pad
-    part(arm,new THREE.CylinderGeometry(.16,.19,.68,9),0x2f5273,0,-.34,0);       // upper arm
+    ell(arm,0x466f96,0,-.04,0,.32,.34,.32);                          // shoulder
+    capsule(arm,0x2f5273,0,-.36,0,.19,.42);                          // upper arm
     const elbow=new THREE.Group();elbow.position.set(0,-.68,0);arm.add(elbow);
-    part(elbow,new THREE.SphereGeometry(.16,10,8),0x38618c,0,0,0);               // elbow joint
-    part(elbow,new THREE.CylinderGeometry(.14,.17,.62,9),0x2f5273,0,-.3,0);       // forearm
-    part(elbow,new THREE.CylinderGeometry(.22,.24,.28,10),0xd9a441,0,-.56,0);     // cuff
-    part(elbow,new THREE.SphereGeometry(.19,10,8),0xf0c8a0,0,-.78,0);            // hand
+    ell(elbow,0x38618c,0,0,0,.17,.17,.17);
+    capsule(elbow,0x2f5273,0,-.3,0,.16,.36);                         // forearm
+    capsule(elbow,0xd9a441,0,-.54,0,.21,.16);                        // cuff
+    ell(elbow,0xf0c8a0,0,-.76,.02,.17,.21,.18);                      // hand
+    for(let f=0;f<4;f++)capsule(elbow,0xf0c8a0,-.1+f*.07,-.94,.05,.035,.1,8);
     elbows[sx<0?'L':'R']=elbow;
   }
-  // Staff with hook, bells and a glowing lantern in the right hand.
-  const staff=part(elbows.R,new THREE.CylinderGeometry(.055,.075,3.25,8),0x5a3a24,.15,-.02,.25);
-  staff.rotation.x=.12;
-  const hook=part(elbows.R,new THREE.TorusGeometry(.3,.055,7,14,Math.PI*1.25),0x5a3a24,.15,.34,.42);
+  const staff=taperedTube(elbows.R,0x5a3a24,[[.15,-1.7,.3],[.15,-.4,.27],[.15,.75,.2],[.2,1.05,.18]],.075,.05,24,10);
+  const hook=part(elbows.R,new THREE.TorusGeometry(.3,.055,10,24,Math.PI*1.25),0x5a3a24,.15,.34,.42);
   hook.rotation.z=2.4;
-  for(let i=0;i<3;i++){const bell=new THREE.Mesh(new THREE.SphereGeometry(.1,9,7),
+  for(let i=0;i<3;i++){const bell=new THREE.Mesh(new THREE.SphereGeometry(.1,14,10),
     mat(0xd9a441,{metalness:.6,roughness:.35}));
     bell.position.set(.02+i*.16,.14-i*.05,.48);elbows.R.add(bell)}
-  // The lantern hangs from a pivot so it can swing behind the staff hand.
   const lanternPivot=new THREE.Group();lanternPivot.position.set(.15,.27,.42);elbows.R.add(lanternPivot);
-  part(lanternPivot,new THREE.CylinderGeometry(.34,.38,.12,10),0x3a3630,0,.33,0);
-  const lamp=new THREE.Mesh(new THREE.CylinderGeometry(.27,.31,.55,10),
+  capsule(lanternPivot,0x3a3630,0,.33,0,.34,.04);
+  const lamp=new THREE.Mesh(new THREE.CylinderGeometry(.27,.31,.55,20),
     mat(0xffd98a,{emissive:0xff9d2e,emissiveIntensity:2.4}));
   lanternPivot.add(lamp);
-  part(lanternPivot,new THREE.ConeGeometry(.44,.34,10),0x3a3630,0,.47,0);
-  part(lanternPivot,new THREE.CylinderGeometry(.36,.36,.1,10),0x3a3630,0,-.31,0);
+  lathe(lanternPivot,0x3a3630,[[.46,0],[.3,.2],[.08,.36],[.001,.4]],0,.3,0,{seg:24});
+  capsule(lanternPivot,0x3a3630,0,-.31,0,.35,.04);
   for(let i=0;i<4;i++){const a=i/4*6.28+.4;
     part(lanternPivot,new THREE.BoxGeometry(.06,.58,.06),0x3a3630,Math.cos(a)*.31,0,Math.sin(a)*.31)}
   const glow=new THREE.PointLight(0xffb84d,14,17,1.8);lanternPivot.add(glow);
@@ -163,22 +237,21 @@ export function buildPilgrim(){
   legL.position.set(-.34,1.02,0);legR.position.set(.34,1.02,0);body.add(legL,legR);
   const knees={};
   for(const [leg,sx] of [[legL,-1],[legR,1]]){
-    part(leg,new THREE.CylinderGeometry(.19,.22,.52,9),0x5a4632,0,-.26,0);        // thigh
+    capsule(leg,0x5a4632,0,-.26,0,.22,.3);                            // thigh
     const knee=new THREE.Group();knee.position.set(0,-.52,0);leg.add(knee);
-    part(knee,new THREE.SphereGeometry(.19,10,8),0x6b5138,0,0,0);                 // knee joint
-    part(knee,new THREE.CylinderGeometry(.16,.19,.44,9),0x5a4632,0,-.22,0);       // shin
-    part(knee,new THREE.CylinderGeometry(.23,.25,.3,10),0x8a623f,0,-.3,0);        // leg wrap
-    part(knee,new THREE.CylinderGeometry(.22,.24,.26,10),0x3d2c1e,0,-.46,.02);    // boot cuff
-    part(knee,new THREE.BoxGeometry(.36,.2,.66),0x3d2c1e,0,-.52,.14);             // boot
-    part(knee,new THREE.BoxGeometry(.38,.1,.3),0x2c1f14,0,-.59,-.08);             // heel
+    ell(knee,0x6b5138,0,0,0,.2,.2,.2);
+    capsule(knee,0x5a4632,0,-.22,0,.18,.26);                         // shin
+    capsule(knee,0x8a623f,0,-.32,0,.22,.16);                         // leg wrap
+    capsule(knee,0x3d2c1e,0,-.46,.02,.22,.14);                       // boot cuff
+    ell(knee,0x3d2c1e,0,-.54,.14,.19,.13,.36);                       // boot foot
+    roundedBox(knee,0x2c1f14,0,-.62,-.08,.36,.12,.3);
     knees[sx<0?'L':'R']=knee;
   }
-  // Cloak back panels + scarf tail: spring-lagged secondary motion.
   const cloakPanels=[];
   for(let i=-1;i<=1;i++){
     const pivot=new THREE.Group();pivot.position.set(i*.42,2.55,-.62);body.add(pivot);
-    const panel=part(pivot,new THREE.BoxGeometry(.72,1.9,.07),i?0x2f5273:0x38618c,0,-.95,-.08);
-    panel.rotation.x=.1;cloakPanels.push(pivot);
+    const panel=lathe(pivot,i?0x2f5273:0x38618c,[[.42,-1.95],[.4,-1.2],[.32,-.4],[.2,0]],0,0,-.08,{squashZ:.22,wave:.03});
+    panel.material.side=THREE.DoubleSide;cloakPanels.push(pivot);
   }
   return {group:g,body,armL,armR,legL,legR,lamp,lanternPivot,elbows,knees,cloakPanels,scarfTail,phase:0,cloakVel:0,cloakAng:0,pose:null};
 }
@@ -271,89 +344,114 @@ export function animatePilgrim(p,speed,t,riding,vy=0,grounded=true,dt=.016,landD
 }
 export function buildStag(){
   const g=new THREE.Group(),body=new THREE.Group();body.position.y=2.56;g.add(body);
-  const torso=part(body,new THREE.SphereGeometry(1.45,20,16),0x9a6a44,0,0,0);
-  torso.scale.set(.82,.78,1.45);
-  const belly=part(body,new THREE.SphereGeometry(1.32,18,14),0xd9b98c,0,-.38,.05);
-  belly.scale.set(.72,.62,1.32);
-  for(const sx of[-1,1]){const shoulder=part(body,new THREE.SphereGeometry(.72,14,11),0xa87850,sx*.55,.05,1.15);
-    shoulder.scale.set(.62,1,1.15);
-    const haunch=part(body,new THREE.SphereGeometry(.78,14,11),0xa87850,sx*.58,.12,-1.25);
-    haunch.scale.set(.6,1.05,1.1)}
-  // Ember spot markings.
-  for(let i=0;i<10;i++){const sx=i%2?1:-1;
-    const spot=new THREE.Mesh(new THREE.SphereGeometry(.13+(i%3)*.05,8,6),
+  // Torso: deformed sphere — deep chest, tucked belly, rounded rump.
+  const torsoGeo=new THREE.SphereGeometry(1,48,34),tp=torsoGeo.attributes.position;
+  for(let i=0;i<tp.count;i++){
+    let x=tp.getX(i),y=tp.getY(i),z=tp.getZ(i);
+    const chest=Math.max(0,z),rump=Math.max(0,-z);
+    x*=.86-.1*rump; y*= .82+.14*chest-.06*rump;
+    if(y<0)y*= .88-.25*Math.max(0,1-Math.abs(z+.1));       // belly tuck
+    z*=2.05; y+= .1*chest-.04*rump;                        // withers up, croup level
+    tp.setXYZ(i,x,y,z);
+  }
+  torsoGeo.computeVertexNormals();
+  part(body,torsoGeo,0x9a6a44,0,0,0);
+  ell(body,0xd9b98c,0,-.52,-.05,.62,.5,1.55);              // pale belly
+  ell(body,0xf4ead2,0,.05,-1.92,.52,.62,.34);              // white rump patch
+  for(const sx of[-1,1]){
+    ell(body,0xa87850,sx*.52,-.02,1.28,.4,.72,.78);        // shoulder mass
+    ell(body,0xa87850,sx*.56,.08,-1.42,.42,.78,.82);       // haunch mass
+    ell(body,0x8a5f3c,sx*.6,-.62,1.3,.3,.42,.5);           // foreleg top
+    ell(body,0x8a5f3c,sx*.62,-.55,-1.5,.34,.5,.55);        // thigh
+  }
+  for(let i=0;i<12;i++){const sx=i%2?1:-1;
+    const spot=new THREE.Mesh(new THREE.SphereGeometry(.11+(i%3)*.045,12,9),
       mat(0xffa63d,{emissive:0xff7b1c,emissiveIntensity:1.15}));
-    spot.position.set(sx*1.08,.35-(i%4)*.28,1.15-((i/2)|0)*.58);spot.scale.x=.35;body.add(spot)}
-  // Saddle blanket with fringe, saddle, stirrups, girth strap.
-  part(body,new THREE.BoxGeometry(1.5,.24,1.9),0xc94f4f,0,.92,-.1);
-  part(body,new THREE.BoxGeometry(1.58,.14,1.98),0xffd166,0,.8,-.1);
+    spot.position.set(sx*.8,.38-(i%4)*.26,1.05-((i/2)|0)*.5);spot.scale.x=.3;body.add(spot)}
+  // Saddle blanket (lathe-draped), saddle, stirrups, girth.
+  const blanket=lathe(body,0xc94f4f,[[1.02,0],[.98,.3],[.8,.55],[.5,.68],[.001,.72]],0,.42,-.1,{squashZ:1.25,wave:.02});
+  blanket.material.side=THREE.DoubleSide;
+  lathe(body,0xffd166,[[1.06,0],[1.0,.16],[.9,.3]],0,.4,-.1,{squashZ:1.28}).material.side=THREE.DoubleSide;
   for(let i=0;i<7;i++)for(const sx of[-1,1])
-    part(body,new THREE.ConeGeometry(.09,.42,6),0xffd166,sx*.78,.55,-.95+i*.3).rotation.x=Math.PI;
-  part(body,new THREE.BoxGeometry(1.05,.3,1.15),0x6b4630,0,1.16,-.1);
-  part(body,new THREE.BoxGeometry(.9,.42,.24),0x5a3a24,0,1.32,-.68);              // cantle
-  part(body,new THREE.SphereGeometry(.2,10,8),0xd9a441,0,1.42,.42);              // pommel
-  part(body,new THREE.TorusGeometry(1.02,.09,8,22),0x4a3826,0,-.05,.32).rotation.y=0;
-  body.children[body.children.length-1].scale.set(.82,1,1);
-  for(const sx of[-1,1]){part(body,new THREE.BoxGeometry(.09,.85,.16),0x4a3826,sx*.82,.55,-.1);
-    const stirrup=part(body,new THREE.TorusGeometry(.24,.055,7,14),0xb8b0a4,sx*.86,.02,-.1);
-    stirrup.rotation.y=Math.PI/2}
-  const neck=new THREE.Group();neck.position.set(0,.55,1.75);neck.rotation.x=-.65;body.add(neck);
-  part(neck,new THREE.CylinderGeometry(.42,.62,1.75,12),0x9a6a44,0,.75,0);
-  for(let i=0;i<5;i++){const mane=part(neck,new THREE.ConeGeometry(.3,.85,8),0x6b4630,0,.25+i*.36,-.48);
-    mane.rotation.x=-.5;mane.scale.x=.55}
-  const collar=part(neck,new THREE.TorusGeometry(.52,.11,8,18),0xc94f4f,0,.42,.08);
-  collar.rotation.x=Math.PI/2.15;
+    taperedTube(body,0xffd166,[[sx*.92,.55,-.95+i*.3],[sx*.98,.28,-.95+i*.3]],.07,.02,6,8);
+  ell(body,0x6b4630,0,1.14,-.1,.56,.24,.62);               // saddle seat
+  ell(body,0x5a3a24,0,1.3,-.66,.48,.3,.16);                // cantle
+  ell(body,0xd9a441,0,1.4,.42,.2,.2,.2);                   // pommel
+  const girth=part(body,new THREE.TorusGeometry(.98,.09,12,36),0x4a3826,0,-.08,.35);
+  girth.scale.set(.88,1,1);
+  for(const sx of[-1,1]){
+    roundedBox(body,0x4a3826,sx*.84,.55,-.1,.1,.85,.18);
+    const stirrup=part(body,new THREE.TorusGeometry(.24,.055,10,24),0xb8b0a4,sx*.88,.02,-.1);
+    stirrup.rotation.y=Math.PI/2;
+  }
+  // Neck: tapered curved tube rising from the chest, mane crest, collar.
+  const neck=new THREE.Group();body.add(neck);
+  taperedTube(neck,0x9a6a44,[[0,.15,1.55],[0,.85,2.05],[0,1.55,2.35],[0,2.05,2.5]],.62,.4,36,20);
+  taperedTube(neck,0xd9b98c,[[0,-.05,1.85],[0,.7,2.32],[0,1.45,2.58]],.42,.3,28,16); // throat
+  for(let i=0;i<6;i++){
+    const t=i/5,mane=ell(neck,0x6b4630,0,.45+t*1.55,1.62+t*.62,.16,.42,.3);
+    mane.rotation.x=-.55;
+  }
+  const collar=part(neck,new THREE.TorusGeometry(.5,.11,12,32),0xc94f4f,0,1.05,2.22);
+  collar.rotation.x=Math.PI/2.6;
   const collarGem=new THREE.Mesh(new THREE.OctahedronGeometry(.19),
     mat(0xffa63d,{emissive:0xff7b1c,emissiveIntensity:1.7}));
-  collarGem.position.set(0,.18,.55);collarGem.scale.y=1.4;neck.add(collarGem);
-  const head=new THREE.Group();head.position.set(0,1.65,.15);head.rotation.x=.55;neck.add(head);
-  const skull=part(head,new THREE.SphereGeometry(.55,16,13),0xa87850,0,0,.25);skull.scale.set(.8,.85,1.35);
-  const muzzle=part(head,new THREE.SphereGeometry(.34,13,10),0xd9b98c,0,-.14,.82);muzzle.scale.set(.78,.72,1.15);
-  part(head,new THREE.SphereGeometry(.14,9,8),0x2c1c0d,0,-.06,1.14);
-  for(const sx of[-1,1]){
-    part(head,new THREE.SphereGeometry(.05,7,6),0x140d08,sx*.09,-.02,1.24);
-    part(head,new THREE.SphereGeometry(.1,9,8),0x1c1410,sx*.35,.17,.64);
-    part(head,new THREE.SphereGeometry(.035,7,6),0xffffff,sx*.4,.23,.71);
-    const ear=part(head,new THREE.ConeGeometry(.19,.62,8),0x9a6a44,sx*.52,.4,-.05);
-    ear.rotation.z=sx*-.85;ear.scale.z=.55;
-    const inner=part(head,new THREE.ConeGeometry(.11,.42,7),0xe8b48c,sx*.56,.4,.02);
-    inner.rotation.z=sx*-.85;inner.scale.z=.4;
-    // Branching antlers: main beam, four tines, red cord, bell, ember tip.
-    const antler=new THREE.Group();antler.position.set(sx*.3,.5,-.1);head.add(antler);
-    const main=part(antler,new THREE.CylinderGeometry(.045,.095,2.15,7),0xe8dcc2,sx*.4,.95,-.08);
-    main.rotation.z=sx*-.4;main.rotation.x=.12;
-    for(let i=0;i<4;i++){const tine=part(antler,new THREE.CylinderGeometry(.028,.055,.95-i*.1,6),0xe8dcc2,
-      sx*(.34+i*.27),.62+i*.52,.16);tine.rotation.x=-.75;tine.rotation.z=sx*-.22}
-    const back=part(antler,new THREE.CylinderGeometry(.03,.05,.8,6),0xd9cbb0,sx*.55,1.15,-.42);
-    back.rotation.x=.85;back.rotation.z=sx*-.3;
-    const cord=part(antler,new THREE.TorusGeometry(.13,.045,7,12),0xc94f4f,sx*.18,.28,0);
-    cord.rotation.z=sx*.4;
-    const bell=new THREE.Mesh(new THREE.SphereGeometry(.11,9,7),
-      mat(0xd9a441,{metalness:.6,roughness:.35}));
-    bell.position.set(sx*.3,.05,.12);antler.add(bell);
-    const tip=new THREE.Mesh(new THREE.SphereGeometry(.14,9,8),
-      mat(0xffca6a,{emissive:0xff8c1a,emissiveIntensity:2.1}));
-    tip.position.set(sx*.84,2.02,-.18);antler.add(tip);
+  collarGem.position.set(0,.72,2.62);collarGem.scale.y=1.4;neck.add(collarGem);
+  // Head: long sculpted skull, tapered muzzle, jaw, ears, branching antlers.
+  const head=new THREE.Group();head.position.set(0,2.18,2.52);head.rotation.x=.18;body.add(head);
+  const skullGeo=new THREE.SphereGeometry(1,36,26),sp=skullGeo.attributes.position;
+  for(let i=0;i<sp.count;i++){
+    let x=sp.getX(i),y=sp.getY(i),z=sp.getZ(i);
+    const f=Math.max(0,z);
+    x*=.44-.17*f; y*=.5-.2*f; z*=1.05; y-=.14*f*f;
+    sp.setXYZ(i,x,y,z);
   }
-  // Reins from head toward saddle (static curve of segments).
-  for(const sx of[-1,1])for(let i=0;i<4;i++){
-    const seg=part(body,new THREE.CylinderGeometry(.035,.035,.78,6),0x4a3826,
-      sx*.42,1.62-i*.16,2.15-i*.62);
-    seg.rotation.x=1.25;seg.rotation.z=sx*.12}
+  skullGeo.computeVertexNormals();
+  part(head,skullGeo,0xa87850,0,0,.25);
+  ell(head,0xd9b98c,0,-.3,.72,.26,.24,.55);                // muzzle/jaw
+  ell(head,0x2c1c0d,0,-.16,1.24,.17,.13,.14);              // nose leather
+  for(const sx of[-1,1]){
+    ell(head,0x140d08,sx*.1,-.13,1.34,.05,.04,.04,10);     // nostrils
+    ell(head,0x1c1410,sx*.34,.16,.62,.1,.11,.08);          // eyes
+    ell(head,0xffffff,sx*.39,.22,.68,.035,.035,.025,10);
+    const brow=ell(head,0x8a5f3c,sx*.34,.3,.58,.14,.07,.12);brow.rotation.z=sx*-.3;
+    const ear=lathe(head,0x9a6a44,[[.2,0],[.17,.3],[.08,.58],[.001,.72]],sx*.5,.32,-.08,{squashZ:.5});
+    ear.rotation.z=sx*-.95;ear.rotation.x=-.25;
+    const inner=lathe(head,0xe8b48c,[[.12,0],[.09,.24],[.001,.44]],sx*.56,.36,-.02,{squashZ:.4});
+    inner.rotation.z=sx*-.95;inner.rotation.x=-.25;
+    // Antlers: curved tapered main beam with four tines, cord, bell, ember tip.
+    const antler=new THREE.Group();antler.position.set(sx*.28,.46,-.12);head.add(antler);
+    taperedTube(antler,0xe8dcc2,[[0,0,0],[sx*.34,.62,-.1],[sx*.62,1.28,-.3],[sx*.78,1.95,-.55]],.1,.035,36,12);
+    const tineBase=[[.16,.34,-.02],[.4,.82,-.16],[.58,1.3,-.32],[.7,1.7,-.46]];
+    tineBase.forEach((b,i)=>{
+      taperedTube(antler,0xe8dcc2,[[sx*b[0],b[1],b[2]],[sx*(b[0]+.1),b[1]+.42-i*.04,b[2]+.34],[sx*(b[0]+.14),b[1]+.78-i*.09,b[2]+.48]],.055,.018,20,10);
+    });
+    taperedTube(antler,0xd9cbb0,[[sx*.45,1.0,-.22],[sx*.62,1.42,-.62]],.045,.016,14,10);
+    const cord=part(antler,new THREE.TorusGeometry(.13,.045,10,20),0xc94f4f,sx*.1,.2,-.03);
+    cord.rotation.z=sx*.5;cord.rotation.x=.4;
+    const bell=new THREE.Mesh(new THREE.SphereGeometry(.11,14,10),
+      mat(0xd9a441,{metalness:.6,roughness:.35}));
+    bell.position.set(sx*.2,-.02,.1);antler.add(bell);
+    const tip=new THREE.Mesh(new THREE.SphereGeometry(.14,14,11),
+      mat(0xffca6a,{emissive:0xff8c1a,emissiveIntensity:2.1}));
+    tip.position.set(sx*.8,2.0,-.58);antler.add(tip);
+  }
+  for(const sx of[-1,1])
+    taperedTube(body,0x4a3826,[[sx*.3,2.0,3.35],[sx*.42,1.72,2.5],[sx*.4,1.5,1.55],[sx*.34,1.42,.6]],.04,.04,28,8);
+  // Legs: muscled upper, tapered cannon, fetlock, shaped hoof. Same pivots.
   const legs=[];
-  for(const [x,z] of [[-.62,1.25],[.62,1.25],[-.62,-1.3],[.62,-1.3]]){
+  for(const [x,z,front] of [[-.6,1.32,1],[.6,1.32,1],[-.62,-1.42,0],[.62,-1.42,0]]){
     const leg=new THREE.Group();leg.position.set(x,-.55,z);body.add(leg);
-    part(leg,new THREE.CylinderGeometry(.24,.17,1.05,9),0x8a5f3c,0,-.48,0);        // upper leg
-    part(leg,new THREE.SphereGeometry(.21,10,8),0x9a6a44,0,-1.02,0);              // knee
-    part(leg,new THREE.CylinderGeometry(.15,.12,.82,8),0xa87850,0,-1.38,0);       // cannon
-    part(leg,new THREE.CylinderGeometry(.17,.19,.24,9),0xe8dcc2,0,-1.72,0);       // fetlock sock
-    part(leg,new THREE.BoxGeometry(.32,.22,.54),0x3d2c1e,0,-1.9,.09);             // hoof
+    ell(leg,0x8a5f3c,0,-.34,front?.02:-.06,.27,.58,.36);   // upper leg muscle
+    ell(leg,0x9a6a44,0,-.98,front?.06:-.1,.19,.2,.2);      // knee/hock
+    taperedTube(leg,0xa87850,[[0,-.9,front?.05:-.08],[0,-1.45,front?.02:-.02],[0,-1.78,0]],.16,.12,16,14);
+    capsule(leg,0xe8dcc2,0,-1.76,0,.16,.1);                // fetlock sock
+    ell(leg,0x3d2c1e,0,-1.94,.1,.17,.13,.3);               // hoof
     legs.push(leg);
   }
-  const tail=part(body,new THREE.ConeGeometry(.34,1.25,9),0xe8dcc2,0,.3,-2.2);
-  tail.rotation.x=2.55;tail.scale.x=.75;
-  part(body,new THREE.SphereGeometry(.3,10,8),0xf4ead2,0,-.28,-2.42);
-  return {group:g,body,legs,head};
+  taperedTube(body,0xe8dcc2,[[0,.42,-2.05],[0,.05,-2.42],[0,-.42,-2.5]],.26,.13,20,14);
+  ell(body,0xf4ead2,0,-.5,-2.48,.24,.3,.24);
+  return {group:g,body,legs,head,phase:0};
 }
 export function animateStag(s,speed,t,dt=.016){
   // Distance-driven gait: the walk uses diagonal pairs; the gallop gathers
@@ -367,60 +465,79 @@ export function animateStag(s,speed,t,dt=.016){
   for(let i=0;i<4;i++)s.legs[i].rotation.x=(walk[i]+(gallop[i]-walk[i])*g)*.85*amp;
   s.body.position.y=2.56+Math.abs(Math.sin(ph))*(.16+.1*g)*amp;
   s.body.rotation.x=Math.sin(ph+.6)*.07*g*amp;
-  s.head.rotation.x=.55+Math.sin(ph*2)*.06*amp;
+  s.head.rotation.x=.18+Math.sin(ph*2)*.06*amp;
 }
 const NPC_LOOKS=[[0xc94f4f,0xe8b84b],[0x5d7a45,0x8a623f],[0x7a4a8c,0xf0dfbc],[0x3f7f8c,0xc94f4f],[0xd97742,0x38618c]];
 export function buildVillager(i){
   const [cloak,hat]=NPC_LOOKS[i%NPC_LOOKS.length];
   const g=new THREE.Group();
-  const skirt=part(g,new THREE.ConeGeometry(1,2.35,14),cloak,0,1.42,0);skirt.scale.z=.86;
-  part(g,new THREE.CylinderGeometry(1.02,1.12,.3,14,1,true),hat,0,.32,0).material.side=THREE.DoubleSide;
-  part(g,new THREE.TorusGeometry(.66,.09,8,18),0x4a3826,0,1.62,0).rotation.x=Math.PI/2; // belt
-  if(i%2===0){const apron=part(g,new THREE.BoxGeometry(.82,1.25,.1),0xf0dfbc,0,1.28,.72);
-    apron.rotation.x=.14;part(g,new THREE.BoxGeometry(.6,.42,.08),0xe8d3ae,0,.95,.8).rotation.x=.14}
-  else part(g,new THREE.OctahedronGeometry(.15),0xffd166,0,2.05,.62).scale.y=1.35;
-  part(g,new THREE.SphereGeometry(.48,16,12),0xf0c8a0,0,2.85,0);
-  part(g,new THREE.SphereGeometry(.11,9,7),0xe8b48c,0,2.79,.45);
-  for(const sx of[-1,1])part(g,new THREE.SphereGeometry(.065,8,7),0x241812,sx*.17,2.93,.43);
-  if(i===0){ // Elder: white beard + bun + staff.
-    const beard=part(g,new THREE.ConeGeometry(.34,.95,11),0xf4ead2,0,2.28,.34);beard.rotation.x=.16;
-    part(g,new THREE.SphereGeometry(.24,11,9),0xf4ead2,0,3.28,-.28);
-    const staff=part(g,new THREE.CylinderGeometry(.05,.065,3.1,8),0x5a3a24,.85,1.55,.25);staff.rotation.z=.1;
-    const orb=new THREE.Mesh(new THREE.SphereGeometry(.17,10,8),
-      mat(0xffca6a,{emissive:0xff9d2e,emissiveIntensity:1.6}));
-    orb.position.set(.7,3.18,.25);g.add(orb);
-  }else if(i%3===1){ // Headscarf + knot.
-    const scarf=part(g,new THREE.SphereGeometry(.54,14,10,0,6.29,0,1.85),hat,0,2.95,0);
-    part(g,new THREE.SphereGeometry(.17,9,7),hat,.42,3.3,-.2);
-    part(g,new THREE.BoxGeometry(.3,.75,.09),hat,-.4,2.55,-.3).rotation.z=.25;
-  }else{ // Hat + feather / hair bun.
-    part(g,new THREE.ConeGeometry(.84,.72,15),hat,0,3.34,0);
-    part(g,new THREE.CylinderGeometry(.92,.95,.13,16),hat,0,3.08,0);
-    if(i%2){const feather=part(g,new THREE.ConeGeometry(.11,.8,7),0xc94f4f,.55,3.62,-.05);
-      feather.rotation.z=-.5;feather.scale.z=.35}
-    else part(g,new THREE.SphereGeometry(.23,11,9),0x3d2a1a,0,3.24,-.34);
+  const dress=lathe(g,cloak,[[1.04,0],[.98,.5],[.8,1.15],[.64,1.65],[.58,2.05],[.44,2.38],[.001,2.52]],
+    0,.18,0,{squashZ:.86,wave:.035});
+  dress.material.side=THREE.DoubleSide;
+  lathe(g,hat,[[1.08,0],[1.02,.2],[.94,.36]],0,.16,0,{squashZ:.88,wave:.03}).material.side=THREE.DoubleSide;
+  ell(g,cloak,0,2.32,0,.6,.42,.5);                          // shoulders/chest
+  part(g,new THREE.TorusGeometry(.62,.09,12,32),0x4a3826,0,1.78,0).rotation.x=Math.PI/2;
+  if(i%2===0){
+    const apron=lathe(g,0xf0dfbc,[[.62,0],[.56,.6],[.44,1.15]],0,.62,.34,{squashZ:.42});
+    apron.material.side=THREE.DoubleSide;
+    roundedBox(g,0xe8d3ae,0,1.05,.72,.52,.4,.09);
+  }else{
+    const gem=new THREE.Mesh(new THREE.OctahedronGeometry(.15),
+      mat(0xffd166,{emissive:0xff9d2e,emissiveIntensity:.7}));
+    gem.position.set(0,2.2,.5);gem.scale.y=1.35;g.add(gem);
   }
-  // Static arms with sleeves, cuffs, hands; some carry basket/tool/book.
+  ell(g,0xf0c8a0,0,2.92,0,.47,.53,.47,30);
+  ell(g,0xf0c8a0,0,2.68,.12,.33,.31,.33);
   for(const sx of[-1,1]){
-    const arm=new THREE.Group();arm.position.set(sx*.68,2.28,0);arm.rotation.z=sx*.32;g.add(arm);
+    ell(g,0xf0c8a0,sx*.28,2.82,.31,.18,.16,.15);
+    ell(g,0xe8b48c,sx*.48,2.94,0,.08,.14,.11);
+    ell(g,0x241812,sx*.17,3.0,.43,.07,.085,.05);
+    ell(g,0xffffff,sx*.19,3.04,.47,.026,.026,.02,10);
+    const blush=ell(g,0xe89a7a,sx*.31,2.83,.36,.11,.08,.05);blush.rotation.y=sx*.5;
+  }
+  ell(g,0xe8b48c,0,2.88,.48,.1,.15,.12);
+  const mouth=capsule(g,0xb06a5a,0,2.7,.43,.028,.13,10);mouth.rotation.z=Math.PI/2;
+  if(i===0){
+    taperedTube(g,0xf4ead2,[[0,2.78,.34],[0,2.3,.46],[0,1.82,.4]],.3,.06,20,16); // beard
+    ell(g,0xf4ead2,0,3.36,-.26,.24,.24,.24);
+    ell(g,0xf4ead2,0,3.22,-.14,.5,.3,.48);                   // white hair cap
+    taperedTube(g,0x5a3a24,[[.92,.05,.25],[.86,1.6,.25],[.78,3.1,.25]],.065,.05,20,10);
+    const orb=new THREE.Mesh(new THREE.SphereGeometry(.17,16,12),
+      mat(0xffca6a,{emissive:0xff9d2e,emissiveIntensity:1.6}));
+    orb.position.set(.76,3.28,.25);g.add(orb);
+  }else if(i%3===1){
+    ell(g,hat,0,3.12,-.06,.52,.42,.5);                       // headscarf mass
+    ell(g,hat,.42,3.42,-.2,.17,.17,.17);
+    const tail=roundedBox(g,hat,-.42,2.62,-.3,.32,.78,.1);tail.rotation.z=.25;
+    ell(g,0x5a3a24,0,3.3,.3,.4,.2,.26);                      // fringe
+  }else{
+    lathe(g,hat,[[.96,0],[.9,.06],[.62,.14],[.52,.2]],0,3.22,0,{squashZ:.94});
+    lathe(g,hat,[[.54,0],[.56,.24],[.42,.52],[.18,.7],[.001,.76]],0,3.3,0,{squashZ:.92});
+    if(i%2){const feather=taperedTube(g,0xc94f4f,[[.48,3.42,-.05],[.68,3.85,-.1],[.82,4.12,-.14]],.09,.02,16,10);
+      feather.scale.z=.45}
+    else ell(g,0x3d2a1a,0,3.34,-.32,.23,.23,.23);
+  }
+  for(const sx of[-1,1]){
+    const arm=new THREE.Group();arm.position.set(sx*.66,2.42,0);arm.rotation.z=sx*.34;g.add(arm);
     (g.userData.arms||(g.userData.arms=[])).push(arm);
-    part(arm,new THREE.CylinderGeometry(.15,.19,1.15,9),cloak,0,-.52,0);
-    part(arm,new THREE.CylinderGeometry(.21,.23,.26,10),hat,0,-1.02,0);
-    part(arm,new THREE.SphereGeometry(.18,10,8),0xf0c8a0,0,-1.24,0);
+    ell(arm,cloak,0,-.02,0,.28,.3,.28);
+    capsule(arm,cloak,0,-.5,0,.18,.62);
+    capsule(arm,hat,0,-1.02,0,.2,.14);
+    ell(arm,0xf0c8a0,0,-1.24,.02,.16,.2,.17);
+    for(let f=0;f<4;f++)capsule(arm,0xf0c8a0,-.09+f*.06,-1.4,.05,.032,.09,8);
   }
-  if(i%3===2){ // Basket of produce in front.
-    part(g,new THREE.CylinderGeometry(.52,.38,.55,12,1,true),0x9b7a4e,.78,.92,.45).material.side=THREE.DoubleSide;
-    part(g,new THREE.TorusGeometry(.5,.06,7,16,Math.PI),0x7c4a2d,.78,1.2,.45);
-    for(let j=0;j<5;j++)part(g,new THREE.SphereGeometry(.17,9,7),
-      [0xd98b2b,0xa63a2e,0x6c8f3c][j%3],.58+(j%3)*.2,1.22,.38+((j/3)|0)*.22);
-  }else if(i%3===0&&i!==0){ // Book.
-    const book=part(g,new THREE.BoxGeometry(.62,.85,.16),0x7a4a8c,.72,1.35,.5);book.rotation.z=-.2;
-    part(g,new THREE.BoxGeometry(.54,.76,.18),0xf4ead2,.72,1.35,.52).rotation.z=-.2;
-  }else if(i!==0){ // Tool: hammer/hoe over shoulder.
-    const handle=part(g,new THREE.CylinderGeometry(.05,.06,1.7,8),0x8a623f,-.82,2.15,-.25);
-    handle.rotation.z=.65;
-    part(g,new THREE.BoxGeometry(.55,.24,.24),0x8a8a8a,-1.28,2.82,-.25).rotation.z=.65;
+  if(i%3===2){
+    lathe(g,0x9b7a4e,[[.4,0],[.52,.3],[.56,.55]],.78,.62,.45,{seg:24}).material.side=THREE.DoubleSide;
+    part(g,new THREE.TorusGeometry(.5,.06,10,28,Math.PI),0x7c4a2d,.78,1.18,.45);
+    for(let j=0;j<6;j++)ell(g,[0xd98b2b,0xa63a2e,0x6c8f3c][j%3],
+      .56+(j%3)*.22,1.24,.36+((j/3)|0)*.24,.17,.16,.17,16);
+  }else if(i%3===0&&i!==0){
+    const book=roundedBox(g,0x7a4a8c,.72,1.42,.5,.64,.88,.17);book.rotation.z=-.2;
+    const pages=roundedBox(g,0xf4ead2,.72,1.42,.53,.55,.78,.18);pages.rotation.z=-.2;
+  }else if(i!==0){
+    taperedTube(g,0x8a623f,[[-.55,1.35,-.25],[-.95,2.2,-.25],[-1.25,2.95,-.25]],.06,.05,16,10);
+    roundedBox(g,0x8a8a8a,-1.3,2.98,-.25,.58,.26,.26).rotation.z=.65;
   }
-  for(const sx of[-1,1])part(g,new THREE.BoxGeometry(.32,.18,.58),0x3d2c1e,sx*.32,.1,.16);
+  for(const sx of[-1,1])ell(g,0x3d2c1e,sx*.32,.12,.18,.17,.12,.34);
   return g;
 }
