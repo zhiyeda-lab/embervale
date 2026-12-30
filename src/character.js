@@ -194,10 +194,10 @@ export function buildPilgrim(){
   scarfTail.rotation.z=.18;scarfTail.rotation.x=.12;
   roundedBox(body,0xd9825c,.5,1.7,.58,.38,.18,.14).rotation.z=.18;
   // Backpack: rounded forms, bedroll, canteen, scroll, mug.
-  roundedBox(body,0x8a623f,0,2.02,-.74,.92,1.12,.54);
-  ell(body,0x6b4630,0,2.52,-.74,.5,.26,.32);
+  roundedBox(body,0x8a623f,0,2.02,-.7,.76,.98,.46);
+  ell(body,0x6b4630,0,2.48,-.7,.42,.22,.28);
   for(const sx of[-.26,.26])roundedBox(body,0x4a3826,sx,2.02,-1.02,.14,1.05,.09);
-  capsule(body,0x5d7a45,0,2.9,-.74,.3,.55).rotation.z=Math.PI/2;
+  capsule(body,0x5d7a45,0,2.84,-.7,.26,.46).rotation.z=Math.PI/2;
   for(const sx of[-.32,.32])part(body,new THREE.TorusGeometry(.31,.05,10,24),0x4a3826,sx,2.9,-.74).rotation.y=Math.PI/2;
   capsule(body,0x3f7f8c,.58,1.78,-.78,.18,.3);
   capsule(body,0xd9a441,.58,2.08,-.78,.09,.08);
@@ -246,6 +246,15 @@ export function buildPilgrim(){
     ell(knee,0x3d2c1e,0,-.54,.14,.19,.13,.36);                       // boot foot
     roundedBox(knee,0x2c1f14,0,-.62,-.08,.36,.12,.3);
     knees[sx<0?'L':'R']=knee;
+  }
+  // v3 detail: cloak trim, belt pouches, hair strands, boot straps.
+  part(body,new THREE.TorusGeometry(.98,.07,10,36),0xd9a441,0,1.12,-.12).rotation.x=Math.PI/2;
+  for(const sx of[-1,1]){
+    roundedBox(body,0x6b4630,sx*.62,1.68,.42,.34,.42,.2);
+    ell(body,0xd9a441,sx*.62,1.9,.52,.09,.09,.06);
+    for(let k=0;k<3;k++){
+      const strand=taperedTube(body,0x4a2e1c,[[sx*(.34+k*.1),3.34,-.3],[sx*(.5+k*.08),2.95,-.42],[sx*(.46+k*.08),2.55,-.38]],.07,.025,14,8);
+    }
   }
   const cloakPanels=[];
   for(let i=-1;i<=1;i++){
@@ -365,8 +374,8 @@ export function buildStag(){
     ell(body,0x8a5f3c,sx*.62,-.55,-1.5,.34,.5,.55);        // thigh
   }
   for(let i=0;i<12;i++){const sx=i%2?1:-1;
-    const spot=new THREE.Mesh(new THREE.SphereGeometry(.11+(i%3)*.045,12,9),
-      mat(0xffa63d,{emissive:0xff7b1c,emissiveIntensity:1.15}));
+    const spot=new THREE.Mesh(new THREE.SphereGeometry(.07+(i%3)*.03,12,9),
+      mat(0xffc978,{emissive:0xff8c2e,emissiveIntensity:.8}));
     spot.position.set(sx*.8,.38-(i%4)*.26,1.05-((i/2)|0)*.5);spot.scale.x=.3;body.add(spot)}
   // Saddle blanket (lathe-draped), saddle, stirrups, girth.
   const blanket=lathe(body,0xc94f4f,[[1.02,0],[.98,.3],[.8,.55],[.5,.68],[.001,.72]],0,.42,-.1,{squashZ:1.25,wave:.02});
@@ -442,13 +451,21 @@ export function buildStag(){
   const legs=[];
   for(const [x,z,front] of [[-.6,1.32,1],[.6,1.32,1],[-.62,-1.42,0],[.62,-1.42,0]]){
     const leg=new THREE.Group();leg.position.set(x,-.55,z);body.add(leg);
-    ell(leg,0x8a5f3c,0,-.34,front?.02:-.06,.27,.58,.36);   // upper leg muscle
+    ell(leg,0x8a5f3c,0,-.34,front?.02:-.06,.31,.62,.4);   // upper leg muscle
     ell(leg,0x9a6a44,0,-.98,front?.06:-.1,.19,.2,.2);      // knee/hock
-    taperedTube(leg,0xa87850,[[0,-.9,front?.05:-.08],[0,-1.45,front?.02:-.02],[0,-1.78,0]],.16,.12,16,14);
+    taperedTube(leg,0xa87850,[[0,-.9,front?.05:-.08],[0,-1.45,front?.02:-.02],[0,-1.78,0]],.19,.13,16,14);
     capsule(leg,0xe8dcc2,0,-1.76,0,.16,.1);                // fetlock sock
     ell(leg,0x3d2c1e,0,-1.94,.1,.17,.13,.3);               // hoof
     legs.push(leg);
   }
+  // v3: fur ridge along the spine, chest bib, leg feathering.
+  for(let i=0;i<9;i++){
+    const t=i/8,tuft=ell(body,i%2?0x7c5232:0x8a5f3c,0,.78-Math.sin(t*Math.PI)*.12,1.55-t*3.3,.14,.3,.24);
+    tuft.rotation.x=.5-t*.35;
+  }
+  ell(body,0xd9b98c,0,-.42,1.72,.5,.62,.42);
+  for(const sx of[-1,1])for(const zz of[1.32,-1.42])
+    ell(body,0x7c5232,sx*.62,-1.28,zz-.18,.2,.42,.24);
   taperedTube(body,0xe8dcc2,[[0,.42,-2.05],[0,.05,-2.42],[0,-.42,-2.5]],.26,.13,20,14);
   ell(body,0xf4ead2,0,-.5,-2.48,.24,.3,.24);
   return {group:g,body,legs,head,phase:0};
@@ -468,9 +485,13 @@ export function animateStag(s,speed,t,dt=.016){
   s.head.rotation.x=.18+Math.sin(ph*2)*.06*amp;
 }
 const NPC_LOOKS=[[0xc94f4f,0xe8b84b],[0x5d7a45,0x8a623f],[0x7a4a8c,0xf0dfbc],[0x3f7f8c,0xc94f4f],[0xd97742,0x38618c]];
+const NPC_SKIN=[0xf0c8a0,0xd9a066,0xe8b48c,0xc98a5a,0xf2d0b0];
+const NPC_HAIR=[0xf4ead2,0x3d2a1a,0x8a5a38,0x2c1f14,0xb06a42];
 export function buildVillager(i){
   const [cloak,hat]=NPC_LOOKS[i%NPC_LOOKS.length];
+  const skin=NPC_SKIN[i%NPC_SKIN.length],hairC=NPC_HAIR[i%NPC_HAIR.length];
   const g=new THREE.Group();
+  g.scale.setScalar([1.02,.94,1,.97,.88][i%5]);
   const dress=lathe(g,cloak,[[1.04,0],[.98,.5],[.8,1.15],[.64,1.65],[.58,2.05],[.44,2.38],[.001,2.52]],
     0,.18,0,{squashZ:.86,wave:.035});
   dress.material.side=THREE.DoubleSide;
@@ -486,10 +507,10 @@ export function buildVillager(i){
       mat(0xffd166,{emissive:0xff9d2e,emissiveIntensity:.7}));
     gem.position.set(0,2.2,.5);gem.scale.y=1.35;g.add(gem);
   }
-  ell(g,0xf0c8a0,0,2.92,0,.47,.53,.47,30);
-  ell(g,0xf0c8a0,0,2.68,.12,.33,.31,.33);
+  ell(g,skin,0,2.92,0,.47,.53,.47,30);
+  ell(g,skin,0,2.68,.12,.33,.31,.33);
   for(const sx of[-1,1]){
-    ell(g,0xf0c8a0,sx*.28,2.82,.31,.18,.16,.15);
+    ell(g,skin,sx*.28,2.82,.31,.18,.16,.15);
     ell(g,0xe8b48c,sx*.48,2.94,0,.08,.14,.11);
     ell(g,0x241812,sx*.17,3.0,.43,.07,.085,.05);
     ell(g,0xffffff,sx*.19,3.04,.47,.026,.026,.02,10);
@@ -509,7 +530,7 @@ export function buildVillager(i){
     ell(g,hat,0,3.12,-.06,.52,.42,.5);                       // headscarf mass
     ell(g,hat,.42,3.42,-.2,.17,.17,.17);
     const tail=roundedBox(g,hat,-.42,2.62,-.3,.32,.78,.1);tail.rotation.z=.25;
-    ell(g,0x5a3a24,0,3.3,.3,.4,.2,.26);                      // fringe
+    ell(g,hairC,0,3.3,.3,.4,.2,.26);                      // fringe
   }else{
     lathe(g,hat,[[.96,0],[.9,.06],[.62,.14],[.52,.2]],0,3.22,0,{squashZ:.94});
     lathe(g,hat,[[.54,0],[.56,.24],[.42,.52],[.18,.7],[.001,.76]],0,3.3,0,{squashZ:.92});
@@ -523,8 +544,8 @@ export function buildVillager(i){
     ell(arm,cloak,0,-.02,0,.28,.3,.28);
     capsule(arm,cloak,0,-.5,0,.18,.62);
     capsule(arm,hat,0,-1.02,0,.2,.14);
-    ell(arm,0xf0c8a0,0,-1.24,.02,.16,.2,.17);
-    for(let f=0;f<4;f++)capsule(arm,0xf0c8a0,-.09+f*.06,-1.4,.05,.032,.09,8);
+    ell(arm,skin,0,-1.24,.02,.16,.2,.17);
+    for(let f=0;f<4;f++)capsule(arm,skin,-.09+f*.06,-1.4,.05,.032,.09,8);
   }
   if(i%3===2){
     lathe(g,0x9b7a4e,[[.4,0],[.52,.3],[.56,.55]],.78,.62,.45,{seg:24}).material.side=THREE.DoubleSide;
@@ -539,5 +560,13 @@ export function buildVillager(i){
     roundedBox(g,0x8a8a8a,-1.3,2.98,-.25,.58,.26,.26).rotation.z=.65;
   }
   for(const sx of[-1,1])ell(g,0x3d2c1e,sx*.32,.12,.18,.17,.12,.34);
+  // v3: dress trim, brows, hair bun/braid variety.
+  part(g,new THREE.TorusGeometry(.98,.06,10,36),hat,0,.42,0).rotation.x=Math.PI/2;
+  for(const sx of[-1,1]){
+    const brow=capsule(g,hairC,sx*.18,3.12,.44,.032,.15,8);
+    brow.rotation.z=Math.PI/2+sx*.15;
+  }
+  if(i%5===3)ell(g,hairC,0,3.42,-.34,.24,.24,.24);
+  if(i%5===4)taperedTube(g,hairC,[[.3,3.2,-.3],[.48,2.8,-.42],[.44,2.35,-.4]],.11,.05,14,10);
   return g;
 }

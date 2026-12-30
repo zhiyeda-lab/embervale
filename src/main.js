@@ -12,7 +12,7 @@ const $=id=>document.getElementById(id);
 const canvas=$('game');
 const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
-renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;
 renderer.outputColorSpace=THREE.SRGBColorSpace;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.24;
 const scene=new THREE.Scene();
@@ -46,7 +46,7 @@ const blobTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64
   g.putImageData(id,0,0);
   const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t})();
 function makeBlob(r){const m=new THREE.Mesh(new THREE.CircleGeometry(r,20),
-  new THREE.MeshBasicMaterial({map:blobTex,transparent:true,depthWrite:false,fog:false,opacity:.85}));
+  new THREE.MeshBasicMaterial({map:blobTex,transparent:true,depthWrite:false,fog:false,opacity:.32}));
   m.rotation.x=-Math.PI/2;m.renderOrder=1;scene.add(m);return m}
 const playerBlob=makeBlob(1.85),stagBlob=makeBlob(3.2);
 const heroRing=new THREE.Mesh(new THREE.TorusGeometry(1.55,.09,10,40),
@@ -63,7 +63,7 @@ const villagers=[
   {name:'Tam the Fisher',x:0,z:99,home:[0,99],wander:[1.8,1.5],dialog:'fisher'},
   {name:'Wren, Grove Keeper',x:-66,z:-44,home:[-66,-44],wander:[2.2,2],dialog:'keeper'},
   {name:'Old Boro',x:26,z:-62,home:[26,-62],wander:[1.2,1.1],dialog:'miller'},
-  {name:'Pip',x:-86,z:60,home:[-86,60],wander:[1.5,1.3],dialog:'elderLater'},
+  {name:'Pip',x:-83,z:62,home:[-83,62],wander:[1.5,1.3],dialog:'elderLater'},
 ].map((v,i)=>{const mesh=buildVillager(i);scene.add(mesh);return {...v,mesh,phase:i*1.7,heading:v.fixed?2.8:0,walkPhase:0,blob:makeBlob(1.55)}});
 // Prompts must not appear through walls. Targets standing inside their own
 // collider (a beacon brazier or the tower door) are exempt for that collider.
@@ -111,17 +111,23 @@ function pushOutOfStag(c,cr,sx,sz,heading,radius){
 }
 
 // Objective beacon: a pillar of light plus floating marker.
-function pillarTex(){const c=document.createElement('canvas');c.width=64;c.height=256;const g=c.getContext('2d');
-  const gr=g.createLinearGradient(0,256,0,0);
-  gr.addColorStop(0,'rgba(255,255,255,.95)');gr.addColorStop(.25,'rgba(255,232,180,.6)');
-  gr.addColorStop(.8,'rgba(255,214,140,.16)');gr.addColorStop(1,'rgba(255,214,140,0)');
-  g.fillStyle=gr;g.fillRect(0,0,64,256);
-  for(let i=0;i<16;i++){const x=Math.random()*64;g.strokeStyle='rgba(255,255,255,'+(.08+Math.random()*.18)+')';
-    g.lineWidth=1+Math.random()*3;g.beginPath();g.moveTo(x,256);g.lineTo(x+(Math.random()-.5)*8,0);g.stroke()}
+function pillarTex(){const c=document.createElement('canvas');c.width=128;c.height=256;const g=c.getContext('2d');
+  // Halo falloff: bright core, feathered edges, fading with height.
+  const img=g.createImageData(128,256);
+  for(let y=0;y<256;y++)for(let x=0;x<128;x++){
+    const u=Math.abs(x/127-.5)*2,v=y/255;
+    const core=Math.pow(Math.max(0,1-u),2.6);
+    const vert=Math.pow(1-v,1.6)*(.35+.65*Math.min(1,v*6));
+    const a=Math.min(1,core*vert*1.25),j=(y*128+x)*4;
+    img.data[j]=255;img.data[j+1]=226;img.data[j+2]=170;img.data[j+3]=a*255;
+  }
+  g.putImageData(img,0,0);
   const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t}
-const pillar=new THREE.Mesh(new THREE.CylinderGeometry(1.1,2.2,70,14,1,true),
-  new THREE.MeshBasicMaterial({color:0xffb84d,map:pillarTex(),transparent:true,opacity:.34,side:THREE.DoubleSide,depthWrite:false}));
+const pillar=new THREE.Mesh(new THREE.CylinderGeometry(3.4,5.2,70,20,1,true),
+  new THREE.MeshBasicMaterial({color:0xffc978,map:pillarTex(),transparent:true,opacity:.16,side:THREE.DoubleSide,depthWrite:false,blending:THREE.AdditiveBlending}));
 scene.add(pillar);
+const pillarGlow=makeGlow(0xffb84d,17,.34);scene.add(pillarGlow);
+const pillarGlow2=makeGlow(0xffd98a,30,.16);scene.add(pillarGlow2);
 const marker=new THREE.Mesh(new THREE.OctahedronGeometry(1),
   new THREE.MeshStandardMaterial({color:0xffca6a,map:facetTex(),emissive:0xff8c1a,emissiveMap:facetTex(),emissiveIntensity:2}));
 marker.scale.y=1.7;scene.add(marker);
@@ -315,9 +321,9 @@ function guide(go,keysText,seconds=0){
 }
 function guideForQuest(){
   if(state.quest===0)guide('Go to Elder Mara by the village well.','WASD move · E talk when close');
-  else if(state.quest===1)guide(`Touch the glowing shard at ${objective().where}.`,'Follow the amber pillar · walk into the shard');
-  else if(state.quest===2)guide(`Light the ${objective().where} beacon.`,'Follow the amber pillar · E at the brazier');
-  else if(state.quest===3)guide('Ring the Sunken Bell at the tower door.','Follow the amber pillar · E at the door');
+  else if(state.quest===1)guide(`Touch the glowing shard at ${objective().where}.`,'Follow the amber halo · walk into the shard');
+  else if(state.quest===2)guide(`Light the ${objective().where} beacon.`,'Follow the amber halo · E at the brazier');
+  else if(state.quest===3)guide('Ring the Sunken Bell at the tower door.','Follow the amber halo · E at the door');
   else $('guide').classList.add('hidden');
 }
 function showDialog(key){
@@ -360,7 +366,7 @@ function interact(){
   if(hit.kind==='beacon'){
     hit.b.lit=true;hit.b.flame.material=new THREE.MeshStandardMaterial({
       color:0xffa63d,map:getGlowTex(),emissive:0xff6b1a,emissiveMap:getGlowTex(),emissiveIntensity:2.4,transparent:true,opacity:.95});
-    hit.b.beam.material.opacity=.3;sfx.beacon();
+    hit.b.beam.material.opacity=.13;sfx.beacon();
     const lit=refs.beacons.filter(b=>b.lit).length;
     burst(hit.b.x,groundHeight(hit.b.x,hit.b.z)+7.5,hit.b.z,0xffa63d,70,7);
     toast(`🔥 ${hit.b.name} lit (${lit}/2)`);
@@ -412,7 +418,7 @@ function start(){
   $('title').classList.add('hidden');
   for(const id of['hud','quest','minimap-wrap','controls','objective-pill'])$(id).classList.remove('hidden');
   refreshQuest();guideForQuest();
-  showBanner('Speak with Elder Mara','Follow the ◆ pillar and amber route — she waits by the village well');
+  showBanner('Speak with Elder Mara','Follow the ◆ halo and amber route — she waits by the village well');
   setTimeout(()=>{if(state.started&&state.quest===0)toast('Shift run · Space jump · drag mouse to look · F ride · M map · H help',4200)},9000);
 }
 $('start').onclick=start;
@@ -436,7 +442,7 @@ if(shot){
     state.quest=spots.quest;state.shards=spots.shards||0;
     if(spots.beacons)refs.beacons.forEach(b=>{b.lit=true;
       b.flame.material=new THREE.MeshStandardMaterial({color:0xffa63d,map:getGlowTex(),emissive:0xff6b1a,emissiveMap:getGlowTex(),emissiveIntensity:2.4});
-      b.beam.material.opacity=.3});
+      b.beam.material.opacity=.13});
     if(spots.ride){state.riding=true;stagPos.x=player.x;stagPos.z=player.z;stagPos.heading=player.heading}
     else{stagPos.x=player.x+5;stagPos.z=player.z+3}
     LANDMARKS.forEach(l=>{if(Math.hypot(player.x-l.x,player.z-l.z)<95)state.discovered.add(l.id)});
@@ -444,6 +450,13 @@ if(shot){
   }
 }
 
+// VSM soft shadows need casters to also receive, or light leaks through.
+scene.traverse(o=>{
+  if(!o.isMesh||o.isInstancedMesh)return; // instanced grass/flowers must not cast
+  const mat=o.material;
+  if(!mat||Array.isArray(mat)||mat.isMeshBasicMaterial||mat.isShaderMaterial||mat.transparent)return;
+  o.castShadow=true;o.receiveShadow=true;
+});
 const clock=new THREE.Clock();
 let stepTimer=0,mapTimer=0;
 function frame(){
@@ -596,7 +609,7 @@ function frame(){
   heroRing.visible=!state.riding;heroGlow.position.set(player.x,(state.riding?stagGround+4.7:player.y+2.6),player.z);
   {const gy=surfaceHeight(player.x,player.z,player.y),lift=Math.max(0,player.y-gy);
    playerBlob.visible=!state.riding;playerBlob.position.set(player.x,gy+.07,player.z);
-   playerBlob.material.opacity=.85*Math.max(0,1-lift/4);
+   playerBlob.material.opacity=.32*Math.max(0,1-lift/4);
    playerBlob.scale.setScalar(1+lift*.12);
    stagBlob.position.set(stagPos.x,stagGround+.07,stagPos.z);}
   animatePilgrim(pilgrim,player.speed,t,seated,player.vy,player.grounded,dt,landDip,stag.phase||0);
@@ -644,6 +657,15 @@ function frame(){
   // Objective pillar, marker and dotted route.
   const obj=objective();
   pillar.position.set(obj.x,groundHeight(obj.x,obj.z)+35,obj.z);
+  const haloPulse=1+Math.sin(t*1.7)*.09;
+  pillar.material.opacity=.14+Math.sin(t*1.7)*.035;
+  pillar.scale.set(haloPulse,1,haloPulse);
+  pillarGlow.position.set(obj.x,groundHeight(obj.x,obj.z)+6.5,obj.z);
+  pillarGlow.scale.set(17*haloPulse,17*haloPulse,1);
+  pillarGlow.material.opacity=.3+Math.sin(t*1.7)*.07;
+  pillarGlow2.position.set(obj.x,groundHeight(obj.x,obj.z)+13,obj.z);
+  pillarGlow2.scale.set(30*(2-haloPulse),30*(2-haloPulse),1);
+  pillarGlow2.material.opacity=.13+Math.sin(t*1.7+1.2)*.04;
   marker.position.set(obj.x,groundHeight(obj.x,obj.z)+7+Math.sin(t*2.4)*.8,obj.z);
   marker.rotation.y+=dt*2.4;markerGlow.position.copy(marker.position);
   updateEmbers(dt,t);updateBursts(dt);
@@ -694,6 +716,16 @@ function frame(){
   }
   if(refs.animated.bell)refs.animated.bell.rotation.z=state.won?Math.sin(t*2.2)*.42:Math.sin(t*.8)*.05;
   animateWorld(refs,t,dt);
+  // Shadow frustum follows the player, snapped to texel steps so edges
+  // stay soft and stable instead of crawling.
+  if(refs.sun){
+    const snap=116/2048*4;
+    const fx=Math.round(player.x/snap)*snap,fz=Math.round(player.z/snap)*snap;
+    const fy=groundHeight(fx,fz);
+    refs.sun.position.set(fx+refs.sunDir.x*190,fy+refs.sunDir.y*190,fz+refs.sunDir.z*190);
+    refs.sun.target.position.set(fx,fy,fz);
+    refs.sun.target.updateMatrixWorld();
+  }
   if(state.started)updateAudio(player.x,player.z);
 
   // Camera feel: no FOV kick (it fought the pull-back and read as jitter).
