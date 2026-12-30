@@ -15,5 +15,16 @@ gather ember shards, light the beacons, and ring the Sunken Bell.
 Built with AI assistance (Muse + DeepSeek). Three.js, fully static,
 no network requests at runtime.
 
+## Credits
+
+All models, textures and sound in this game are original procedural
+code — no third-party model or texture assets are included.
+Character and stag proportions and the SDF-sculpting approach were
+studied from [threejs-procedural-animals](https://github.com/majidmanzarpour/threejs-procedural-animals)
+by Majid Manzarpour (MIT License); no code from that project is
+included. Low-poly character references by
+[Quaternius](https://quaternius.com/) (CC0) informed the villager
+silhouettes; no Quaternius assets are included.
+
 Downloads: [web build zip](embervale-web-build.zip) ·
 [gameplay video](gameplay-embervale-75s.mp4)
