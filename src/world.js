@@ -417,6 +417,22 @@ function cone(parent,r,h,color,x,z,y=0,seg=16){
 }
 let seed=7; const rand=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
 
+// Gentle wind sway for instanced foliage, shared clock with grass.
+export function addSway(material,refs,amp=.05){
+  material.onBeforeCompile=sh=>{
+    sh.uniforms.uTime=refs.grassTime||(refs.grassTime={value:0});
+    sh.vertexShader='uniform float uTime;\n'+sh.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+       #ifdef USE_INSTANCING
+         float swayPh2=instanceMatrix[3][0]*.31+instanceMatrix[3][2]*.23;
+         float swayK=max(position.y,0.)*${amp};
+         transformed.x+=sin(uTime*1.6+swayPh2)*swayK;
+         transformed.z+=cos(uTime*1.25+swayPh2)*swayK*.7;
+       #endif`);
+  };
+  return material;
+}
 export function buildWorld(scene){
   const refs={beacons:[],shards:[],stones:[],lanterns:[],animated:{}};
   // Sky, light and distance haze.
@@ -461,7 +477,7 @@ export function buildWorld(scene){
   // Terrain with painted height bands.
   const geo=new THREE.PlaneGeometry(440,440,150,150);geo.rotateX(-Math.PI/2);
   const pos=geo.attributes.position,colors=[];
-  const cGrass=new THREE.Color(0x5c9a44),cDry=new THREE.Color(0xc7a55c),cRock=new THREE.Color(0x7d6a58),
+  const cGrass=new THREE.Color(0x63a848),cDry=new THREE.Color(0xc7a55c),cRock=new THREE.Color(0x7d6a58),
         cSand=new THREE.Color(0xd9bd82),cSnow=new THREE.Color(0xf2ead8),tmp=new THREE.Color();
   for(let i=0;i<pos.count;i++){
     const x=pos.getX(i),z=pos.getZ(i),h=groundHeight(x,z);pos.setY(i,h);
@@ -471,6 +487,9 @@ export function buildWorld(scene){
     // Round 3: low-frequency dry/lush patches so distant meadows are not one tone.
     const mac=.5+.5*Math.sin(x*.043+Math.sin(z*.061)*1.9)*Math.cos(z*.038+Math.sin(x*.052)*1.4);
     if(h>1.2&&h<16)tmp.lerp(cDry,mac*.26*(1-smooth(9,16,h)));
+    // Tidenook-style lush/deep green patchwork
+    if(h>1.2&&h<16){tmp.lerp(new THREE.Color(0x86bd52),smooth(.55,.9,mac)*.34);
+      tmp.lerp(new THREE.Color(0x3f7a36),smooth(.45,.1,mac)*.3)}
     const tv=n*(.94+mac*.12);
     colors.push(tmp.r*tv,tmp.g*tv,tmp.b*tv);
   }
@@ -524,7 +543,19 @@ export function buildWorld(scene){
   const rg=new THREE.BufferGeometry();
   rg.setAttribute('position',new THREE.Float32BufferAttribute(rp,3));
   rg.setAttribute('uv',new THREE.Float32BufferAttribute(ruv,2));rg.setIndex(ri);rg.computeVertexNormals();
-  const road=new THREE.Mesh(rg,new THREE.MeshStandardMaterial({color:0xd8bd8a,roughness:1,map:stoneTex()}));road.receiveShadow=true;scene.add(road);
+  const road=new THREE.Mesh(rg,new THREE.MeshStandardMaterial({color:0xe3c795,roughness:1,map:stoneTex()}));road.receiveShadow=true;scene.add(road);
+  { // soft dirt shoulder: grass fades into path instead of a hard cut
+    const sp=[],si2=[];
+    for(let i=0;i<=180;i++){
+      const p=curve.getPoint(i/180),t=curve.getTangent(i/180),n=new THREE.Vector3(-t.z,0,t.x).normalize();
+      for(const sd of[-4.1,4.1]){const x=p.x+n.x*sd,z=p.z+n.z*sd;sp.push(x,groundHeight(x,z)+.07,z)}
+      if(i<180){const a=i*2;si2.push(a,a+1,a+2,a+1,a+3,a+2)}
+    }
+    const sg=new THREE.BufferGeometry();
+    sg.setAttribute('position',new THREE.Float32BufferAttribute(sp,3));sg.setIndex(si2);sg.computeVertexNormals();
+    const shoulder=new THREE.Mesh(sg,mat(0xb59a63,1,{transparent:true,opacity:.5}));
+    shoulder.receiveShadow=true;scene.add(shoulder);
+  }
   refs.routeCurve=curve;
 
   // Forest, rocks and flowers (instanced, deterministic).
@@ -540,7 +571,7 @@ export function buildWorld(scene){
     new THREE.MeshStandardMaterial({color:0x8a6a4c,roughness:1,map:barkTex()}),treeSpots.length);
   const roots=new THREE.InstancedMesh(new THREE.ConeGeometry(.95,.8,8),
     new THREE.MeshStandardMaterial({color:0x7a5c40,roughness:1,map:barkTex()}),treeSpots.length);
-  const leafMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.95,map:leafTex(),flatShading:true});
+  const leafMat=addSway(new THREE.MeshStandardMaterial({color:0xffffff,roughness:.95,map:leafTex(),flatShading:true}),refs,.04);
   const crown=new THREE.InstancedMesh(new THREE.ConeGeometry(2.6,5.6,10),leafMat,treeSpots.length);
   const crown2=new THREE.InstancedMesh(new THREE.ConeGeometry(1.95,4.6,10),leafMat,treeSpots.length);
   const crown3=new THREE.InstancedMesh(new THREE.ConeGeometry(1.25,3.8,9),leafMat,treeSpots.length);
@@ -558,7 +589,7 @@ export function buildWorld(scene){
   trunk.castShadow=crown.castShadow=crown2.castShadow=crown3.castShadow=true;
   for(const [x,z,h,sc] of treeSpots)colliders.push({x,z,r:.72*sc,h:10*sc}); // pine trunks
   for(const [x,z,h,sc] of treeSpots)colliders.push({x,z,r:2.6*sc*1.27,yMin:h+2.8*sc*.85,yMax:h+12.6*sc*1.35,solid:false});
-  {const cA=new THREE.Color(0x356b3d),cB=new THREE.Color(0x558a48),cC=new THREE.Color(0xd97742),tc=new THREE.Color();
+  {const cA=new THREE.Color(0x2f6b3c),cB=new THREE.Color(0x5f9a4a),cC=new THREE.Color(0xd97742),tc=new THREE.Color();
    treeSpots.forEach(([x,z],i)=>{
      const nearGrove=Math.hypot(x+72,z+52)<42;
      tc.copy(cA).lerp(cB,rand());if(nearGrove&&rand()<.55)tc.lerp(cC,.75);
@@ -589,6 +620,18 @@ export function buildWorld(scene){
   flowerGeo.setAttribute('position',new THREE.Float32BufferAttribute(fp,3));
   flowerGeo.setAttribute('color',new THREE.Float32BufferAttribute(fc,3));
   scene.add(new THREE.Points(flowerGeo,new THREE.PointsMaterial({size:.8,vertexColors:true,map:petalTex(),transparent:true,alphaTest:.35,depthWrite:false})));
+  { // 3D flower heads dotted through the grass
+    const heads=new THREE.InstancedMesh(new THREE.SphereGeometry(.17,8,6),mat(0xffffff,.8),700);
+    let hp=0;
+    for(let i=0;i<4200&&hp<700;i++){
+      const a=rand()*6.28,r=12+Math.sqrt(rand())*165,x=Math.cos(a)*r,z=Math.sin(a)*r,h=groundHeight(x,z);
+      if(h<1.3||h>18||roadDistance(x,z)<3.6)continue;
+      const sc=.8+rand()*.9;e.set(0,rand()*6.28,0);q.setFromEuler(e);
+      m4.compose(new THREE.Vector3(x,h+.42*sc,z),q,new THREE.Vector3(sc,sc*.75,sc));
+      heads.setMatrixAt(hp,m4);heads.setColorAt(hp,palette[hp%4]);hp++;
+    }
+    heads.count=hp;if(heads.instanceColor)heads.instanceColor.needsUpdate=true;scene.add(heads);
+  }
 
   // Clouds and drifting ember motes.
   refs.animated.clouds=new THREE.Group();
@@ -603,7 +646,7 @@ export function buildWorld(scene){
 
   // Grass tufts: instanced 3-blade cones, color-varied, wind-swayed.
   {
-    const N=3400,grass=new THREE.InstancedMesh(
+    const N=5400,grass=new THREE.InstancedMesh(
       new THREE.ConeGeometry(.34,1.15,5),mat(0xffffff,.95,{map:bladeTex()}),N);
     const gA=new THREE.Color(0x4e8f3a),gB=new THREE.Color(0x8fbf4d),gC=new THREE.Color(0xd9b95c),gc=new THREE.Color();
     let placed=0;
@@ -683,19 +726,22 @@ export function buildWorld(scene){
       x=Math.cos(a)*r,z=Math.sin(a)*r;if(clear(x,z))spots.push([x,z,.8+rand()*.9])}
     const bTrunk=new THREE.InstancedMesh(new THREE.CylinderGeometry(.34,.58,3.6,8),new THREE.MeshStandardMaterial({color:0x8a6a4c,roughness:1,map:barkTex()}),spots.length);
     const bCan=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.7,1),
-      new THREE.MeshStandardMaterial({color:0xffffff,roughness:.95,map:leafTex(),flatShading:true}),spots.length*3);
+      addSway(new THREE.MeshStandardMaterial({color:0xffffff,roughness:.95,map:leafTex(),flatShading:true}),refs,.045),spots.length*4);
     const gA=new THREE.Color(0x4e7a3f),gB=new THREE.Color(0x7fa24a),gC=new THREE.Color(0xd97742),gc2=new THREE.Color();
     spots.forEach(([x,z,s],i)=>{const h=groundHeight(x,z);
       e.set((rand()-.5)*.12,rand()*6.28,(rand()-.5)*.12);q.setFromEuler(e);
       m4.compose(new THREE.Vector3(x,h+1.8*s,z),q,new THREE.Vector3(s,s,s));bTrunk.setMatrixAt(i,m4);
-      m4.compose(new THREE.Vector3(x,h+4.9*s,z),q,new THREE.Vector3(s,s*.82,s));bCan.setMatrixAt(i*3,m4);
-      m4.compose(new THREE.Vector3(x+1.5*s,h+3.9*s,z+.8*s),q,new THREE.Vector3(s*.68,s*.56,s*.68));
-      bCan.setMatrixAt(i*3+1,m4);
-      m4.compose(new THREE.Vector3(x-1.4*s,h+4.3*s,z-.9*s),q,new THREE.Vector3(s*.58,s*.5,s*.58));
-      bCan.setMatrixAt(i*3+2,m4);
+      // Four staggered canopy blobs, Tidenook-style clustered crown
+      const blobs=[[0,5.1,0,1],[1.7,4.1,.9,.68],[-1.6,4.35,-.7,.62],[.5,6.15,-.4,.58]];
+      blobs.forEach(([dx,dy,dz,bs],j)=>{
+        m4.compose(new THREE.Vector3(x+dx*s,h+dy*s,z+dz*s),q,
+          new THREE.Vector3(s*bs,s*bs*.8,s*bs));
+        bCan.setMatrixAt(i*4+j,m4)});
       gc2.copy(gA).lerp(gB,rand());if(Math.hypot(x+72,z+52)<48&&rand()<.5)gc2.lerp(gC,.7);
-      bCan.setColorAt(i*3,gc2);bCan.setColorAt(i*3+1,gc2.clone().offsetHSL(0,0,.05));
-      bCan.setColorAt(i*3+2,gc2.clone().offsetHSL(-.01,0,-.04))});
+      const nearVillage=Math.hypot(x+98,z-58)<62,nearLake=Math.hypot(x-48,z-42)<72;
+      if((nearVillage||nearLake)&&rand()<.3)
+        gc2.copy(new THREE.Color(0xf2a7bb)).lerp(new THREE.Color(0xf7c8d4),rand()); // cherry blossom
+      for(let j=0;j<4;j++)bCan.setColorAt(i*4+j,gc2.clone().offsetHSL(0,0,(j-1.5)*.028))});
     bTrunk.castShadow=bCan.castShadow=true;
     for(const [x,z,sc] of spots)colliders.push({x,z,r:.85*sc,h:9*sc}); // broadleaf trunks
     for(const [x,z,sc] of spots){const h=groundHeight(x,z);colliders.push({x,z,r:2.7*sc,yMin:h+2.7*sc,yMax:h+7.1*sc,solid:false})}
@@ -831,6 +877,13 @@ function hut(scene,x,z,ry,wall,roof){
   B(2.5,.45,.7,timber,0,4.65,4.15);SP(.14,0xd9a441,.58,2.45,4.32);
   B(.75,.95,.14,0xffd98a,0,3.55,4.26,0,0,0,{emissive:0xffa63d,emissiveIntensity:1.2});
   B(2.6,.32,1.1,0x9c8f7a,0,.62,4.75);B(3.1,.3,1.5,0x8a7a68,0,.3,4.95);
+  // Porch awning on two posts + flower pots + stepping stones to the door
+  const awn=B(3.6,.18,1.9,roof,0,4.95,4.85);awn.rotation.x=.32;
+  for(const px of[-1.55,1.55])CY(.11,.13,4.3,timber,px,2.15,5.55,8);
+  for(const px of[-1.85,1.85]){CY(.34,.26,.55,0xb06a42,px,.85,4.6,10);
+    SP(.4,0x4e7a3f,px,1.3,4.6,.8);
+    for(let i=0;i<4;i++)SP(.14,[0xff8fab,0xffd166,0xc94f4f,0xffffff][i],px+(rand()-.5)*.55,1.5+rand()*.22,4.6+(rand()-.5)*.55)}
+  for(let i=0;i<4;i++){const st=CY(.62,.7,.16,0xa89880,(i%2?.35:-.35),.1,6.1+i*1.25,9);st.scale.z=.8}
   const lamp=SP(.3,0xffd98a,1.65,4.1,4.35,1.15,{emissive:0xff9d2e,emissiveIntensity:2.2});
   B(.12,.12,.8,dark,1.65,4.55,4.05);const gl=makeGlow(0xffa63d,3.6,.45);gl.position.set(1.65,4.1,4.5);g.add(gl);
   // Windows front + sides: frame, mullions, sill, flower box.
