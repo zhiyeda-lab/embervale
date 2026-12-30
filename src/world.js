@@ -75,6 +75,27 @@ export function roadDistance(x,z){
 }
 export const isOnRoad=(x,z)=>roadDistance(x,z)<3.4;
 export const colliders=[];
+// Village huts (x,z,ry,wall,roof) — single source for buildVillage and
+// for the tree keep-out audit below.
+export const VILLAGE_HUTS=[
+  [-119,41,.4,0xf0dfbc,0xbc5a3c],[-79,37,-.3,0xe8d3ae,0x96603a],
+  [-119,79,2.7,0xf4e7c8,0x4a7cae],[-77,81,3.4,0xe9d8b8,0xbc5a3c],
+  [-99,29,.1,0xf0dfbc,0x74945a],
+];
+// Structures trees must never grow through: [x,z,baseRadius]. A tree is
+// only planted when its centre is farther than baseRadius + canopy
+// margin (4.6*scale) from every entry, so crowns clear roofs/walls.
+const STRUCTURE_KEEPOUT=[
+  ...VILLAGE_HUTS.map(([x,z])=>[x,z,7.6]),
+  [-98,58,3.2],   // well
+  [-87,67,4.0],[-109,67,4.0], // market stalls
+  [-85,50,3.4],   // cart
+  [-122,58,3.4],  // haystack
+  [-102,52,2.8],  // campfire ring
+];
+export function clearOfStructures(x,z,margin){
+  return STRUCTURE_KEEPOUT.every(([kx,kz,kr])=>Math.hypot(x-kx,z-kz)>kr+margin);
+}
 // Procedural canvas textures: plaster, roof shingles, wood planks, stone
 // courses, bark, leaf speckle and ground detail. Grayscale-ish maps tinted
 // by material color, so every building/tree/bridge reads textured, not flat.
@@ -106,10 +127,10 @@ function plasterTex(){return canvasTex('plaster',256,(g,s)=>{
   g.fillStyle=gr;g.fillRect(0,0,s,s);
 },2,1)}
 function roofTex(){return canvasTex('roof',256,(g,s)=>{
-  g.fillStyle='#d8d0c8';g.fillRect(0,0,s,s);
+  g.fillStyle='#eae4dc';g.fillRect(0,0,s,s);
   const rows=8,rh=s/rows,cols=6,cw=s/cols;
   for(let r=0;r<rows;r++)for(let c=-1;c<cols+1;c++){
-    const x=c*cw+(r%2?cw/2:0),y=r*rh,v=185+((trand()*55)|0);
+    const x=c*cw+(r%2?cw/2:0),y=r*rh,v=206+((trand()*49)|0);
     g.fillStyle=`rgb(${v},${v-8},${v-18})`;
     g.beginPath();g.moveTo(x,y);g.lineTo(x+cw,y);g.lineTo(x+cw,y+rh*.72);
     g.arc(x+cw/2,y+rh*.72,cw/2,0,Math.PI);g.closePath();g.fill();
@@ -162,8 +183,15 @@ function leafTex(){return canvasTex('leaf',128,(g,s)=>{
   g.globalAlpha=1;
 },2,2)}
 function groundTex(){return canvasTex('ground',256,(g,s)=>{
-  g.fillStyle='#f4f1e8';g.fillRect(0,0,s,s);
-  speckle(g,s,5200,['#d8d2c0','#ffffff','#c2b89e','#e6dfca'],.3,.75,.5,2);
+  g.fillStyle='#f6f3ea';g.fillRect(0,0,s,s);
+  for(let i=0;i<46;i++){ // soft light/dark blotches, meadow mottling up close
+    const bx=trand()*s,by=trand()*s,br=22+trand()*52;
+    const gr=g.createRadialGradient(bx,by,0,bx,by,br);
+    const dark=trand()<.5;
+    gr.addColorStop(0,dark?'rgba(96,110,70,.20)':'rgba(255,252,230,.22)');
+    gr.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=gr;
+    g.beginPath();g.arc(bx,by,br,0,7);g.fill()}
+  speckle(g,s,5200,['#ccd2b2','#ffffff','#b4bc96','#e9e4cc'],.35,.8,.5,2);
   g.strokeStyle='rgba(140,140,120,.35)';
   for(let i=0;i<420;i++){const x=trand()*s,y=trand()*s;g.lineWidth=1;
     g.beginPath();g.moveTo(x,y);g.lineTo(x+(trand()-.5)*5,y-3-trand()*6);g.stroke()}
@@ -171,7 +199,7 @@ function groundTex(){return canvasTex('ground',256,(g,s)=>{
 const STONE_COLS=new Set([0x77685c,0x8a7a68,0x9c8f7a,0xa89880,0x7b7268,0x9a8874,0xa8947c,0x8d7d6b,0x7d6c5a,0x6f5f50,0x9a8f7a,0xb3a891,0xc4b498]);
 const WOOD_COLS=new Set([0x5a3a24,0x6b4630,0x8a623f,0x9b7a4e,0x7c4a2d,0x4a3826,0x5d4030,0x8a5a38,0x3d2a1a]);
 const PLASTER_COLS=new Set([0xf0dfbc,0xe8d3ae,0xf4e7c8,0xe9d8b8,0xe8dcc2,0xd9c49a,0xcbb489]);
-const ROOF_COLS=new Set([0xa64b32,0x7c4a2d,0x38618c,0x5d7a45,0x8a4b32,0x7c4230,0x6e3826]);
+const ROOF_COLS=new Set([0xa64b32,0x7c4a2d,0x38618c,0x5d7a45,0x8a4b32,0x7c4230,0x6e3826,0xbc5a3c,0x96603a,0x4a7cae,0x74945a]);
 
 // ---- Round 2: no flat colour blocks anywhere. Every material gets a
 // procedural map (material-appropriate) plus a shared roughness map, so
@@ -402,7 +430,7 @@ function mat(color,rough=.9,extra={}){
   if(e.map&&e.bumpMap===undefined){e.bumpMap=e.map;e.bumpScale=.55}
   return new THREE.MeshStandardMaterial({color,roughness:rough,metalness:0,...e});
 }
-function roofMat(color){return new THREE.MeshStandardMaterial({color,roughness:.92,map:roofTex()})}
+function roofMat(color){return new THREE.MeshStandardMaterial({color,roughness:.86,map:roofTex(),emissive:color,emissiveIntensity:.2})}
 function box(parent,w,h,d,color,x,z,y=0,ry=0){
   const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(color));
   m.position.set(x,groundHeight(x,z)+y+h/2,z);m.rotation.y=ry;m.castShadow=m.receiveShadow=true;parent.add(m);return m;
@@ -470,10 +498,17 @@ function leafClusterTex(kind){
       for(let i=0;i<n;i++){
         const t=.25+.75*(i+ R())/n,px=x+(x2-x)*t,py=y+(y2-y)*t;
         if(kind==='cherry'){
-          for(let k=0;k<4;k++){
-            const bx=px+(R()-.5)*34,by=py+(R()-.5)*30,br=7+R()*10;
-            const v=205+R()*50|0;
-            g.fillStyle=`rgba(255,${v-38},${v-8},.96)`;
+          if(R()<.16){ // a few green leaves among the blossom for depth
+            const la=a+(R()<.5?-1:1)*(.55+R()*.7),ll=15+R()*14;
+            g.save();g.translate(px,py);g.rotate(la);
+            g.fillStyle='rgba(116,168,92,.95)';
+            g.beginPath();g.ellipse(ll/2,0,ll/2,ll*.2,0,0,7);g.fill();g.restore();
+            continue;
+          }
+          for(let k=0;k<3;k++){
+            const bx=px+(R()-.5)*38,by=py+(R()-.5)*34,br=5.5+R()*7.5;
+            const v=218+R()*37|0;
+            g.fillStyle=`rgba(255,${v-30},${v-4},.94)`;
             for(let p=0;p<5;p++){const pa=p/5*6.283+R();
               g.beginPath();g.ellipse(bx+Math.cos(pa)*br*.55,by+Math.sin(pa)*br*.55,br*.62,br*.42,pa,0,7);g.fill()}
             g.fillStyle='rgba(214,120,150,.9)';
@@ -610,7 +645,7 @@ function treeVariant(seedNum,type){
     }
     // Leaf cards along every outer twig, denser and smaller toward tips.
     for(const {pts,lev} of twigs){
-      const n=lev>1?(type==='cherry'?7:6)+(R()*3|0):3;
+      const n=lev>1?(type==='cherry'?5:6)+(R()*(type==='cherry'?2:3)|0):3;
       for(let i=0;i<n;i++){
         const t=lev>1?.14+.86*(i+.5)/n:.5+.5*i/n;
         const f=t*(pts.length-1),k=Math.min(pts.length-2,f|0);
@@ -620,7 +655,7 @@ function treeVariant(seedNum,type){
         const dir=axis.multiplyScalar(.65).add(outward.multiplyScalar(.7))
           .add(V3(rr(-.4,.4),rr(-.1,.35),rr(-.4,.4)));
         const ao=.58+.42*Math.min(1,Math.hypot(p.x,p.z)/3.4)*(.6+.4*p.y/H);
-        card(p,dir,(type==='cherry'?1.65:2.0)*rr(.78,1.12),ao);
+        card(p,dir,(type==='cherry'?1.28:2.0)*rr(.78,1.12),ao);
       }
     }
   }
@@ -637,11 +672,13 @@ function treeVariant(seedNum,type){
   return {barkGeo,leafGeo};
 }
 function plantTrees(scene,refs,spots,type,variantCount,colorFor){
+  (refs.treeAudit=refs.treeAudit||[]).push(...spots.map(([x,z,h,sc])=>({x,z,type,canopyR:4.6*sc})));
   // spots: [x,z,groundH,scale]; group by variant, one InstancedMesh pair each.
   const tex=leafClusterTex(type);
   const leafMat=addSway(new THREE.MeshStandardMaterial({
-    map:tex,alphaTest:.42,side:THREE.DoubleSide,roughness:.95,vertexColors:true,
-    emissive:type==='cherry'?0x3d1c28:type==='autumn'?0x3a1e0c:0x1e3318,emissiveIntensity:.55}),refs,.045);
+    map:tex,alphaTest:type==='cherry'?.5:.42,side:THREE.DoubleSide,roughness:.95,vertexColors:true,
+    emissive:type==='cherry'?0x2a141c:type==='autumn'?0x3a1e0c:0x1e3318,
+    emissiveIntensity:type==='cherry'?.38:.55}),refs,.045);
   const barkMat=new THREE.MeshStandardMaterial({color:type==='cherry'?0x6b4a3e:0x74563c,roughness:1,map:barkTex()});
   const groups=Array.from({length:variantCount},()=>[]);
   spots.forEach((sp,i)=>groups[(i*2654435761>>>8)%variantCount].push(sp));
@@ -674,7 +711,7 @@ export function buildWorld(scene){
   // Sky, light and distance haze.
   scene.background=new THREE.Color(0xf2c99a);
   scene.fog=new THREE.Fog(0xecc9a3,205,500);
-  scene.add(new THREE.HemisphereLight(0xbcd4ee,0x8c5a32,.85));
+  scene.add(new THREE.HemisphereLight(0xc4dcf2,0x71804e,1.04));
   const sun=new THREE.DirectionalLight(0xffc489,3.35);
   sun.position.set(-140,78,95);sun.castShadow=true;
   sun.shadow.bias=-0.00012;sun.shadow.normalBias=0.02;
@@ -717,7 +754,7 @@ export function buildWorld(scene){
   // Terrain with painted height bands.
   const geo=new THREE.PlaneGeometry(440,440,150,150);geo.rotateX(-Math.PI/2);
   const pos=geo.attributes.position,colors=[];
-  const cGrass=new THREE.Color(0x63a848),cDry=new THREE.Color(0xc7a55c),cRock=new THREE.Color(0x7d6a58),
+  const cGrass=new THREE.Color(0x76ba50),cDry=new THREE.Color(0xd2b06a),cRock=new THREE.Color(0x8a7862),
         cSand=new THREE.Color(0xd9bd82),cSnow=new THREE.Color(0xf2ead8),tmp=new THREE.Color();
   for(let i=0;i<pos.count;i++){
     const x=pos.getX(i),z=pos.getZ(i),h=groundHeight(x,z);pos.setY(i,h);
@@ -728,9 +765,13 @@ export function buildWorld(scene){
     const mac=.5+.5*Math.sin(x*.043+Math.sin(z*.061)*1.9)*Math.cos(z*.038+Math.sin(x*.052)*1.4);
     if(h>1.2&&h<16)tmp.lerp(cDry,mac*.26*(1-smooth(9,16,h)));
     // Tidenook-style lush/deep green patchwork
-    if(h>1.2&&h<16){tmp.lerp(new THREE.Color(0x86bd52),smooth(.55,.9,mac)*.34);
-      tmp.lerp(new THREE.Color(0x3f7a36),smooth(.45,.1,mac)*.3)}
-    const tv=n*(.94+mac*.12);
+    if(h>1.2&&h<16){tmp.lerp(new THREE.Color(0x9bd263),smooth(.55,.9,mac)*.42);
+      tmp.lerp(new THREE.Color(0x4c8a3e),smooth(.45,.1,mac)*.24)}
+    // Finer second patch scale so the meadow mottles at walking distance.
+    const mac2=.5+.5*Math.sin(x*.16+Math.sin(z*.19)*2.4)*Math.cos(z*.14+Math.sin(x*.11)*2);
+    if(h>1.2&&h<16)tmp.lerp(mac2>.5?new THREE.Color(0xa8d86e):new THREE.Color(0x57964a),
+      Math.abs(mac2-.5)*.5*(1-smooth(9,16,h)));
+    const tv=n*(.95+mac*.14);
     colors.push(tmp.r*tv,tmp.g*tv,tmp.b*tv);
   }
   geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.computeVertexNormals();
@@ -800,12 +841,14 @@ export function buildWorld(scene){
 
   // Forest, rocks and flowers (instanced, deterministic).
   const treeSpots=[];
-  for(let i=0;i<900&&treeSpots.length<330;i++){
+  for(let i=0;i<1800&&treeSpots.length<330;i++){
     const a=rand()*Math.PI*2,r=25+rand()*165,x=Math.cos(a)*r,z=Math.sin(a)*r,h=groundHeight(x,z);
     if(h<1.4||h>24)continue;
     if(LANDMARKS.some(l=>Math.hypot(x-l.x,z-l.z)<17))continue;
     if(roadDistance(x,z)<7)continue; // keep the whole road, not only its control points, clear
-    treeSpots.push([x,z,h,.75+rand()*.8]);
+    const sc=.75+rand()*.8;
+    if(!clearOfStructures(x,z,4.6*sc))continue; // crowns never clip huts/props
+    treeSpots.push([x,z,h,sc]);
   }
   const m4=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler();
   for(const [x,z,h,sc] of treeSpots)colliders.push({x,z,r:.72*sc,h:10*sc}); // pine trunks
@@ -865,7 +908,7 @@ export function buildWorld(scene){
   {
     const N=5400,grass=new THREE.InstancedMesh(
       new THREE.ConeGeometry(.34,1.15,5),mat(0xffffff,.95,{map:bladeTex()}),N);
-    const gA=new THREE.Color(0x4e8f3a),gB=new THREE.Color(0x8fbf4d),gC=new THREE.Color(0xd9b95c),gc=new THREE.Color();
+    const gA=new THREE.Color(0x5da244),gB=new THREE.Color(0xa5d65e),gC=new THREE.Color(0xe2c46a),gc=new THREE.Color();
     let placed=0;
     for(let i=0;i<N*3&&placed<N;i++){
       const a=rand()*6.28,r=12+Math.sqrt(rand())*178,x=Math.cos(a)*r,z=Math.sin(a)*r,h=groundHeight(x,z);
@@ -875,7 +918,8 @@ export function buildWorld(scene){
       // Clumped meadows: patch noise gates density so tufts gather in
       // drifts with bare gaps between, instead of an even sprinkle.
       const patch=.5+.5*Math.sin(x*.11+Math.sin(z*.13)*2.2)*Math.cos(z*.09+Math.sin(x*.07)*1.8);
-      if(rand()>0.18+patch*1.05)continue;
+      const nearVillage=Math.hypot(x+98,z-58)<40;
+      if(!nearVillage&&rand()>0.18+patch*1.05)continue; // village green stays lush
       const sc=(.4+rand()*.75)*(.75+patch*.55);
       e.set((rand()-.5)*.35,rand()*6.28,(rand()-.5)*.35);q.setFromEuler(e);
       m4.compose(new THREE.Vector3(x,h+.5*sc,z),q,new THREE.Vector3(sc,sc,sc));
@@ -943,11 +987,12 @@ export function buildWorld(scene){
   // Modeling detail layer: broadleaf trees, bushes, mushrooms, mossy rocks,
   // reeds, lily pads, stumps and fallen logs (instanced where possible).
   {
-    const clear=(x,z,rL=15,rR=6)=>groundHeight(x,z)>1.3&&groundHeight(x,z)<23&&
-      !LANDMARKS.some(l=>Math.hypot(x-l.x,z-l.z)<rL)&&!ROUTE.some(([rx,rz])=>Math.hypot(x-rx,z-rz)<rR);
+    const clear=(x,z,rL=15)=>groundHeight(x,z)>1.3&&groundHeight(x,z)<23&&
+      !LANDMARKS.some(l=>Math.hypot(x-l.x,z-l.z)<rL)&&roadDistance(x,z)>7.5;
     const spots=[];
-    for(let i=0;i<1400&&spots.length<110;i++){const a=rand()*6.28,r=28+rand()*155,
-      x=Math.cos(a)*r,z=Math.sin(a)*r;if(clear(x,z))spots.push([x,z,.8+rand()*.9])}
+    for(let i=0;i<3000&&spots.length<110;i++){const a=rand()*6.28,r=28+rand()*155,
+      x=Math.cos(a)*r,z=Math.sin(a)*r,sc=.8+rand()*.9;
+      if(clear(x,z)&&clearOfStructures(x,z,4.6*sc))spots.push([x,z,sc])}
     const gA=new THREE.Color(0x6fae4e),gB=new THREE.Color(0xa8cc68),gC=new THREE.Color(0xd97742),gc2=new THREE.Color();
     const broad=[],cherry=[],autumn=[];
     spots.forEach(([x,z,s],i)=>{
@@ -963,7 +1008,7 @@ export function buildWorld(scene){
     plantTrees(scene,refs,autumn,'autumn',6,(x,z)=>
       new THREE.Color(0xffffff).lerp(new THREE.Color(0xffd9a8),((x*7+z*3)%10+10)%10/16));
     plantTrees(scene,refs,cherry,'cherry',6,(x,z)=>
-      new THREE.Color(0xf6c3d2).lerp(new THREE.Color(0xffffff),((x*7+z*3)%10+10)%10/14));
+      new THREE.Color(0xffffff).lerp(new THREE.Color(0xf0d4de),((x*7+z*3)%10+10)%10/14));
     for(const [x,z,sc] of spots)colliders.push({x,z,r:.85*sc,h:9*sc}); // broadleaf trunks
     for(const [x,z,sc] of spots){const h=groundHeight(x,z);colliders.push({x,z,r:2.7*sc,yMin:h+2.7*sc,yMax:h+7.1*sc,solid:false})}
     // Bushes: crossed leaf-card clusters (same cards as the trees), so
@@ -984,7 +1029,7 @@ export function buildWorld(scene){
         alphaTest:.42,side:THREE.DoubleSide,emissive:0x1e3318,emissiveIntensity:.4}),refs,.03),280);
     let bp=0;for(let i=0;i<1600&&bp<280;i++){const a=rand()*6.28,r=14+rand()*172,
       x=Math.cos(a)*r,z=Math.sin(a)*r,h=groundHeight(x,z);
-      if(h<1.3||h>21||ROUTE.some(([rx,rz])=>Math.hypot(x-rx,z-rz)<4))continue;
+      if(h<1.3||h>21||roadDistance(x,z)<4.5||!clearOfStructures(x,z,1.3))continue;
       const s=.55+rand()*1.05;e.set(0,rand()*6.28,0);q.setFromEuler(e);
       m4.compose(new THREE.Vector3(x,h-.05,z),q,new THREE.Vector3(s*1.15,s,s*1.15));bush.setMatrixAt(bp,m4);
       gc2.copy(gA).lerp(gB,rand());if(rand()<.12)gc2.lerp(new THREE.Color(0xb23a3a),.45);
@@ -1109,7 +1154,7 @@ function hut(scene,x,z,ry,wall,roof){
     const geo=new THREE.BufferGeometry();
     geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
     geo.setIndex(idx);geo.computeVertexNormals();
-    const deck=new THREE.Mesh(geo,mat(0x4a3826));deck.castShadow=true;deck.receiveShadow=true;g.add(deck);
+    const deck=new THREE.Mesh(geo,mat(0x6b4e33));deck.castShadow=true;deck.receiveShadow=true;g.add(deck);
     // Fascia + gutter along the eave, soffit tucked under the overhang.
     B(RW*2,.34,.18,timber,0,EY-.12,sgn*(RD+.02));
     const gut=CY(.17,.17,RW*2,0x3a3630,0,EY-.34,sgn*(RD+.1),10,Math.PI/2);gut.rotation.z=Math.PI/2;
@@ -1120,7 +1165,7 @@ function hut(scene,x,z,ry,wall,roof){
     const rows=9,cols=15,per=rows*cols;
     const tileGeo=new THREE.CylinderGeometry(.42,.42,.86,7,1,false,0,Math.PI);
     const tiles=new THREE.InstancedMesh(tileGeo,
-      new THREE.MeshStandardMaterial({roughness:.94,map:roofTex()}),per*2);
+      new THREE.MeshStandardMaterial({roughness:.86,map:roofTex(),emissive:roof,emissiveIntensity:.17}),per*2);
     const m4=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),
       v=new THREE.Vector3(),sc=new THREE.Vector3(1,1,1),base=new THREE.Color(roof),col=new THREE.Color();
     let n=0;
@@ -1132,7 +1177,7 @@ function hut(scene,x,z,ry,wall,roof){
         if(sgn<0)e.set(-(Math.PI/2-ang),Math.PI,Math.PI/2,'YXZ');
         q.setFromEuler(e);v.set(x,y+.05,z);
         m4.compose(v,q,sc);tiles.setMatrixAt(n,m4);
-        col.copy(base).offsetHSL((rand()-.5)*.015,(rand()-.5)*.06,(rand()-.5)*.09);
+        col.copy(base).offsetHSL((rand()-.5)*.015,(rand()-.5)*.06,(rand()-.5)*.13);
         if(rand()<.07)col.lerp(new THREE.Color(0x5d7a45),.55); // mossy tile
         tiles.setColorAt(n,col);n++;
       }
@@ -1187,7 +1232,7 @@ function hut(scene,x,z,ry,wall,roof){
   for(const px of[-1.85,1.85]){CY(.34,.26,.55,0xb06a42,px,.85,4.6,10);
     SP(.4,0x4e7a3f,px,1.3,4.6,.8);
     for(let i=0;i<4;i++)SP(.14,[0xff8fab,0xffd166,0xc94f4f,0xffffff][i],px+(rand()-.5)*.55,1.5+rand()*.22,4.6+(rand()-.5)*.55)}
-  for(let i=0;i<4;i++){const st=CY(.62,.7,.16,0xa89880,(i%2?.35:-.35),.1,6.1+i*1.25,9);st.scale.z=.8}
+  for(let i=0;i<4;i++){const st=CY(.5,.57,.15,0x96876e,(i%2?.32:-.32),.09,6.2+i*1.45,9);st.scale.z=.8}
   const lamp=SP(.3,0xffd98a,1.65,4.1,4.35,1.15,{emissive:0xff9d2e,emissiveIntensity:2.2});
   B(.12,.12,.8,dark,1.65,4.55,4.05);const gl=makeGlow(0xffa63d,3.6,.45);gl.position.set(1.65,4.1,4.5);g.add(gl);
   // Windows front + sides: frame, mullions, sill, flower box.
@@ -1236,20 +1281,49 @@ function lantern(scene,refs,x,z){
   cyl(scene,.19,.19,.16,0xd9a441,x,z,1.15,10);
   cyl(scene,.19,.19,.16,0xd9a441,x,z,2.55,10);
   cyl(scene,.3,.36,.18,0x3a2c1e,x,z,3.95,8);
-  const bulb=new THREE.Mesh(new THREE.SphereGeometry(.42,12,10),
+  const bulb=new THREE.Mesh(new THREE.SphereGeometry(.33,12,10),
     mat(0xffd98a,.3,{emissive:0xff9d2e,emissiveIntensity:2.2}));
   bulb.position.set(x,groundHeight(x,z)+3.7,z);bulb.scale.y=1.18;scene.add(bulb);refs.lanterns.push(bulb);
   const cap=new THREE.Mesh(new THREE.ConeGeometry(.62,.5,8),mat(0x5a3a24));
   cap.position.set(x,groundHeight(x,z)+4.32,z);scene.add(cap);
-  const glow=makeGlow(0xffa63d,4.6,.5);glow.position.copy(bulb.position);scene.add(glow);
+  const glow=makeGlow(0xffa63d,2.7,.34);glow.position.copy(bulb.position);scene.add(glow);
   colliders.push({x,z,r:.38,camera:false});
 }
 function buildVillage(scene,refs){
   // Village spread v3: huts pushed out to a wide ring so lanes between
   // houses and around the well stay passable on foot and stag-back.
-  hut(scene,-119,41,.4,0xf0dfbc,0xa64b32);hut(scene,-79,37,-.3,0xe8d3ae,0x7c4a2d);
-  hut(scene,-119,79,2.7,0xf4e7c8,0x38618c);hut(scene,-77,81,3.4,0xe9d8b8,0xa64b32);
-  hut(scene,-99,29,.1,0xf0dfbc,0x5d7a45);
+  for(const [hx,hz,ry,wall,roof] of VILLAGE_HUTS)hut(scene,hx,hz,ry,wall,roof);
+  // Village fill so the spread-out green does not read empty: flower beds
+  // around the well, a vegetable garden, stone paths from well to doors.
+  for(const a of[.4,1.8,3.4,5.2]){
+    const bx=-98+Math.cos(a)*6.6,bz=58+Math.sin(a)*6.6;
+    box(scene,4.8,.4,1.7,0x5d4630,bx,bz,0,-a+Math.PI/2);
+    for(let i=0;i<9;i++){const t=-2+i*.5;
+      const fx=bx+Math.cos(a+Math.PI/2)*t,fz=bz+Math.sin(a+Math.PI/2)*t;
+      const bush=new THREE.Mesh(new THREE.SphereGeometry(.42,8,6),mat(0x4e7a3f,.95));
+      bush.position.set(fx,groundHeight(fx,fz)+.55,fz);bush.scale.y=.75;scene.add(bush);
+      const fl=new THREE.Mesh(new THREE.SphereGeometry(.17,8,6),
+        mat([0xff8fab,0xffd166,0xc94f4f,0xffffff][i%4],.8));
+      fl.position.set(fx,groundHeight(fx,fz)+.88,fz);scene.add(fl)}
+  }
+  { // vegetable garden: soil strips, crop rows, low fence
+    const gx=-83,gz=76;
+    for(let r=0;r<3;r++){box(scene,8,.32,1.5,0x5d4630,gx,gz-2.4+r*2.4,0);
+      for(let i=0;i<8;i++){const cx=gx-3.5+i,crop=new THREE.Mesh(
+        new THREE.ConeGeometry(.42,1.05,7),mat(r===1?0xd97742:0x6fae4e,.95));
+        crop.position.set(cx,groundHeight(cx,gz-2.4+r*2.4)+.75,gz-2.4+r*2.4);
+        crop.castShadow=true;scene.add(crop)}}
+    for(let i=0;i<6;i++){box(scene,.16,1.15,.16,0x5a3a24,gx-4.4+i*1.76,gz+4.1,0);
+      if(i<5)box(scene,1.76,.13,.1,0x5a3a24,gx-3.52+i*1.76,gz+4.1,.72)}
+    colliders.push({x:gx,z:gz,r:4.6,h:1.4});
+  }
+  for(const [hx,hz] of VILLAGE_HUTS){ // stepping-stone path, well to door
+    const dx=hx+98,dz=hz-58,len=Math.hypot(dx,dz),ux=dx/len,uz=dz/len;
+    for(let d=4.6,i=0;d<len-7.6;d+=2.5,i++){
+      const px=-98+ux*d+(-uz)*(i%2?.34:-.34),pz=58+uz*d+ux*(i%2?.34:-.34);
+      cyl(scene,.55,.63,.18,i%3?0x9c8f7a:0x8a7a68,px,pz,0,9);
+    }
+  }
   // Well: layered stone ring, posts, crossbeam, rope+bucket, gabled cap.
   const wy=groundHeight(-98,58);
   cyl(scene,2.5,2.7,.7,0x77685c,-98,58,0,18);cyl(scene,2.25,2.45,1.1,0x8a7a68,-98,58,.55,18);
@@ -1306,7 +1380,7 @@ function buildVillage(scene,refs){
   fire.position.set(-102,groundHeight(-102,52)+1.05,52);scene.add(fire);
   const fglow=makeGlow(0xff8c3a,7,.55);fglow.position.copy(fire.position);scene.add(fglow);
   refs.animated.campfire=fire;
-  for(let i=0;i<7;i++)cyl(scene,.85,.95,.22,0xa89880,-98+Math.sin(i*1.7)*1.6,50+i*2.6,0,10);
+  for(let i=0;i<6;i++)cyl(scene,.6,.68,.2,0x96876e,-98+Math.sin(i*1.7)*1.4,49.5+i*3.1,0,10);
   colliders.push({x:-98,z:58,r:2.9,h:7});       // well
   colliders.push({x:-85,z:50,r:2.6,h:3});       // cart
   colliders.push({x:-122,z:58,r:2.7,h:4});      // haystack

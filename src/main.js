@@ -40,15 +40,15 @@ function facetTex(){const c=document.createElement('canvas');c.width=c.height=12
 // Round 3: soft contact shadows under the pilgrim, the stag and the villagers.
 const blobTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');
   const gr=g.createRadialGradient(32,32,3,32,32,31);
-  gr.addColorStop(0,'rgba(22,17,12,.62)');gr.addColorStop(.6,'rgba(22,17,12,.3)');gr.addColorStop(1,'rgba(22,17,12,0)');
+  gr.addColorStop(0,'rgba(22,17,12,.8)');gr.addColorStop(.55,'rgba(22,17,12,.42)');gr.addColorStop(1,'rgba(22,17,12,0)');
   g.fillStyle=gr;g.fillRect(0,0,64,64);
   const id=g.getImageData(0,0,64,64);for(let i=0;i<id.data.length;i+=4){id.data[i+3]=Math.max(0,Math.min(255,id.data[i+3]+(Math.random()-.5)*30))}
   g.putImageData(id,0,0);
   const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t})();
 function makeBlob(r){const m=new THREE.Mesh(new THREE.CircleGeometry(r,20),
-  new THREE.MeshBasicMaterial({map:blobTex,transparent:true,depthWrite:false,fog:false,opacity:.32}));
+  new THREE.MeshBasicMaterial({map:blobTex,transparent:true,depthWrite:false,fog:false,opacity:.52}));
   m.rotation.x=-Math.PI/2;m.renderOrder=1;scene.add(m);return m}
-const playerBlob=makeBlob(1.85),stagBlob=makeBlob(3.2);
+const playerBlob=makeBlob(2.0),stagBlob=makeBlob(3.5);
 const heroRing=new THREE.Mesh(new THREE.TorusGeometry(1.55,.09,10,40),
   new THREE.MeshBasicMaterial({color:0xffc95e,map:facetTex(),transparent:true,opacity:.9}));
 heroRing.rotation.x=Math.PI/2;scene.add(heroRing);
@@ -64,7 +64,7 @@ const villagers=[
   {name:'Wren, Grove Keeper',x:-66,z:-44,home:[-66,-44],wander:[2.2,2],dialog:'keeper'},
   {name:'Old Boro',x:26,z:-62,home:[26,-62],wander:[1.2,1.1],dialog:'miller'},
   {name:'Pip',x:-83,z:62,home:[-83,62],wander:[1.5,1.3],dialog:'elderLater'},
-].map((v,i)=>{const mesh=buildVillager(i);scene.add(mesh);return {...v,mesh,phase:i*1.7,heading:v.fixed?2.8:0,walkPhase:0,blob:makeBlob(1.55)}});
+].map((v,i)=>{const mesh=buildVillager(i);scene.add(mesh);return {...v,mesh,phase:i*1.7,heading:v.fixed?2.8:0,walkPhase:0,blob:makeBlob(1.7)}});
 // Prompts must not appear through walls. Targets standing inside their own
 // collider (a beacon brazier or the tower door) are exempt for that collider.
 function sightBlocked(px,pz,py,tx,tz){
@@ -134,8 +134,8 @@ marker.scale.y=1.7;scene.add(marker);
 const markerGlow=makeGlow(0xffa63d,9,.65);scene.add(markerGlow);
 // Dotted route markers from player to objective.
 const routeDots=[];
-for(let i=0;i<26;i++){const d=new THREE.Mesh(new THREE.SphereGeometry(.34,8,8),
-  new THREE.MeshBasicMaterial({color:0xffca6a,map:dotTex(),transparent:true,opacity:.85}));
+for(let i=0;i<17;i++){const d=new THREE.Mesh(new THREE.SphereGeometry(.21,8,8),
+  new THREE.MeshBasicMaterial({color:0xffca6a,map:dotTex(),transparent:true,opacity:.55}));
   scene.add(d);routeDots.push(d)}
 // Finale fireworks.
 const fireworks=[];
@@ -609,7 +609,7 @@ function frame(){
   heroRing.visible=!state.riding;heroGlow.position.set(player.x,(state.riding?stagGround+4.7:player.y+2.6),player.z);
   {const gy=surfaceHeight(player.x,player.z,player.y),lift=Math.max(0,player.y-gy);
    playerBlob.visible=!state.riding;playerBlob.position.set(player.x,gy+.07,player.z);
-   playerBlob.material.opacity=.32*Math.max(0,1-lift/4);
+   playerBlob.material.opacity=.52*Math.max(0,1-lift/4);
    playerBlob.scale.setScalar(1+lift*.12);
    stagBlob.position.set(stagPos.x,stagGround+.07,stagPos.z);}
   animatePilgrim(pilgrim,player.speed,t,seated,player.vy,player.grounded,dt,landDip,stag.phase||0);
