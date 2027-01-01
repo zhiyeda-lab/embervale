@@ -6,7 +6,7 @@
 <title>EMBERVALE — An Open World to Cross</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
-<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","postprocessing":"./vendor/postprocessing.module.js","nipplejs":"./vendor/nipplejs.module.js"}}</script>
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -42,6 +42,8 @@
 <div id="status-pill" class="hidden">Water slows you · the amber road and bridge are faster</div>
 <div id="prompt" class="hidden"></div>
 <div id="toast" class="hidden"></div>
+<div id="stick-zone"></div>
+<div id="touch-btns"><button id="btn-jump">Jump</button><button id="btn-ride">Stag</button><button id="btn-interact">Talk</button></div>
 <div id="controls" class="hidden">WASD move · mouse drag look · Shift run · Space jump · E interact · F ride stag · M map · N sound · H help</div>
 
 <section id="map" class="hidden">
@@ -59,7 +61,7 @@
     <p><b>Shift</b> run / gallop &nbsp;·&nbsp; <b>Space</b> jump</p>
     <p><b>E</b> talk / light / ring &nbsp;·&nbsp; <b>F</b> ride or dismount the stag</p>
     <p><b>M</b> full map &nbsp;·&nbsp; <b>N</b> sound &nbsp;·&nbsp; <b>H</b> this help &nbsp;·&nbsp; <b>Esc</b> close</p>
-    <p>Follow the amber route and the pillar of light to your current task.</p>
+    <p>Follow the amber route and the halo of light to your current task.</p>
   </div>
 </section>
 

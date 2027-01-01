@@ -72,3 +72,31 @@ button{cursor:pointer;border:0;border-radius:999px;background:linear-gradient(18
  background:rgba(22,58,70,.86);border:1px solid rgba(155,231,255,.7);font:700 13px system-ui;color:#dff6ff;
  pointer-events:none;white-space:nowrap}
 @media(max-width:900px){#guide{width:230px;bottom:58px}#status-pill{bottom:132px}#controls{display:none}#objective-pill{top:58px;max-width:88vw;font-size:14px;white-space:normal;text-align:center}#quest{top:124px}}
+
+/* Compass: single legible strip, pin below the labels so it never
+   strikes through a direction letter, edges faded. */
+#compass{mask-image:linear-gradient(90deg,transparent,#000 18%,#000 82%,transparent)}
+#compass-strip{letter-spacing:0;top:4px}
+#compass-pin{top:auto;bottom:1px;font-size:9px;line-height:1}
+/* Touch controls: joystick zone left, action buttons right.
+   Hidden entirely on fine pointers. */
+#stick-zone,#touch-btns{display:none}
+@media(pointer:coarse){
+ #stick-zone{display:block;position:fixed;left:0;bottom:0;width:46vw;height:58vh;z-index:4;touch-action:none}
+ #touch-btns{display:flex;position:fixed;right:14px;bottom:150px;z-index:4;flex-direction:column;gap:10px}
+ #touch-btns button{width:64px;height:64px;border-radius:50%;padding:0;font:800 13px system-ui;
+  background:rgba(35,28,20,.72);color:#ffd98a;border:1px solid rgba(255,202,106,.8);box-shadow:none}
+}
+
+/* Guide sits bottom-centre above the controls bar, clear of the quest
+   card on the left and the minimap on the right. */
+#guide{left:50%;transform:translateX(-50%);bottom:54px;width:min(430px,86vw);text-align:center}
+@media(max-width:900px){#guide{width:min(330px,86vw);bottom:18px}}
+
+@media(max-width:1150px){#brand{font-size:19px}.chip{font-size:11px;padding:5px 8px}#compass{width:210px}}
+
+/* Quest chain duplicated the guide/banner; dropping it shortens the card
+   so the guide can sit bottom-left without covering the pilgrim. */
+#quest-chain{display:none}
+#guide{left:20px;transform:none;bottom:54px;width:292px;text-align:left}
+@media(max-width:900px){#guide{width:230px;bottom:18px}}
