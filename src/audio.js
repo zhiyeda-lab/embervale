@@ -1,3 +1,4 @@
+import {zzfx,setZzfxContext} from './zzfx.js';
 // Tiny WebAudio synth: wind, birdsong, a slow pentatonic pad with harp
 // arpeggios, lake water, landmark motifs, chimes and the great bell.
 // All procedural and original — no audio files, fully offline.
@@ -28,7 +29,7 @@ export function startAudio(){
   ctx=new (window.AudioContext||window.webkitAudioContext)();
   const comp=ctx.createDynamicsCompressor();
   comp.threshold.value=-18;comp.ratio.value=6;comp.connect(ctx.destination);
-  master=ctx.createGain();master.gain.value=.5;master.connect(comp);
+  master=ctx.createGain();master.gain.value=.5;master.connect(comp);setZzfxContext(ctx,master);
   // Echo send: dotted delay + soft feedback, a cheap hall for plucks/pads.
   echo=ctx.createGain();echo.gain.value=.5;
   const delay=ctx.createDelay(1);delay.delayTime.value=.38;
@@ -131,7 +132,7 @@ export function updateAudio(x,z){
 }
 
 export const sfx={
-  pickup(){tone(880,.35,'sine',.14,0,0,true);tone(1320,.45,'sine',.11,.09,0,true);tone(1760,.5,'sine',.05,.16,0,true)},
+  pickup(){if(!muted)zzfx(.5,.02,1175,.01,.08,.22,1,1.6,2);tone(880,.35,'sine',.14,0,0,true);tone(1320,.45,'sine',.11,.09,0,true);tone(1760,.5,'sine',.05,.16,0,true)},
   quest(){[523,659,784,1047].forEach((f,i)=>tone(f,.6,'triangle',.13,i*.11,0,true));
     [262,392].forEach((f,i)=>tone(f,1.1,'sine',.06,i*.11,0,true))},
   beacon(){tone(196,1.6,'triangle',.2,0,0,true);tone(392,1.4,'sine',.12,.08,0,true);
@@ -140,7 +141,9 @@ export const sfx={
   bell(){[110,164.8,220,277,330].forEach((f,i)=>tone(f,3.8,'sine',.2-i*.03,i*.02,0,true));
     [523,659,784].forEach((f,i)=>pluck(f,.05,1.1+i*.38))},
   step(run){tone((run?95:80)*(0.92+Math.random()*.16),.09,'triangle',.025)},
-  mount(){tone(330,.25,'triangle',.1,0,0,true);tone(440,.3,'triangle',.09,.1,0,true);tone(660,.35,'sine',.05,.2,0,true)},
+  mount(){if(!muted)zzfx(.35,.05,392,.02,.1,.25,0,1.2,1);tone(330,.25,'triangle',.1,0,0,true);tone(440,.3,'triangle',.09,.1,0,true);tone(660,.35,'sine',.05,.2,0,true)},
+  jump(){if(!muted)zzfx(.22,.08,330,.03,.06,.14,0,1.4,3)},
+  land(){if(!muted)zzfx(.3,.1,140,.01,.05,.12,0,1,-2)},
   discover(){tone(659,.45,'sine',.1,0,0,true);tone(988,.6,'sine',.09,.1,0,true);tone(1319,.7,'sine',.05,.2,0,true)},
 };
 export function toggleMute(){muted=!muted;if(master)master.gain.value=muted?0:.5;return muted}

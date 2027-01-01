@@ -7,6 +7,8 @@ import {buildPilgrim,animatePilgrim,buildStag,animateStag,buildVillager} from '.
 import {QUESTS,DIALOG} from './quests.js';
 import {drawMap} from './minimap.js';
 import {startAudio,sfx,toggleMute,updateAudio} from './audio.js';
+import {EffectComposer,RenderPass,EffectPass,BloomEffect,VignetteEffect,HueSaturationEffect,BrightnessContrastEffect} from 'postprocessing';
+import nipplejs from 'nipplejs';
 
 const $=id=>document.getElementById(id);
 const canvas=$('game');
@@ -17,8 +19,26 @@ renderer.outputColorSpace=THREE.SRGBColorSpace;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.24;
 const scene=new THREE.Scene();
 const camera=new THREE.PerspectiveCamera(58,1,.1,900);
-function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()}
+function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+  if(window.__composer)window.__composer.setSize(innerWidth,innerHeight)}
 addEventListener('resize',resize);resize();
+// Postprocessing (pmndrs, Zlib): bloom for embers/beacons/halo, gentle
+// saturation/contrast grade and vignette. ?fx=0 disables; weak GPUs fall
+// back to plain rendering in the adaptive-quality check below.
+const fxParam=new URLSearchParams(location.search).get('fx');
+const fxOff=fxParam==='0',fxForce=fxParam==='force';
+let composer=null,bloomPass=null;
+if(!fxOff){
+  composer=new EffectComposer(renderer,{multisampling:4});
+  composer.addPass(new RenderPass(scene,camera));
+  const bloom=new BloomEffect({mipmapBlur:true,luminanceThreshold:.68,luminanceSmoothing:.22,intensity:.55,radius:.72});
+  const grade=new HueSaturationEffect({saturation:.08});
+  const contrast=new BrightnessContrastEffect({brightness:.01,contrast:.04});
+  const vignette=new VignetteEffect({offset:.24,darkness:.52});
+  bloomPass=new EffectPass(camera,bloom,grade,contrast,vignette);
+  composer.addPass(bloomPass);
+  window.__composer=composer;resize();
+}
 
 const refs=buildWorld(scene);
 const pilgrim=buildPilgrim();pilgrim.group.scale.setScalar(1.18);scene.add(pilgrim.group);
@@ -214,16 +234,16 @@ function pumpBanner(){
 const state={
   started:false,quest:0,shards:0,stones:0,discovered:new Set(['village']),
   riding:false,mapOpen:false,dialogOpen:false,helpOpen:false,won:false,time:0,
-  rideBlend:1,mountFromX:0,mountFromZ:0,mountFromY:0,visualY:0,guideUntil:0,inWater:false,waterToastAt:-99,
+  rideBlend:1,mountFromX:0,mountFromZ:0,mountFromY:0,dismountBlend:1,dismountFromX:0,dismountFromY:0,dismountFromZ:0,guideUntil:0,inWater:false,waterToastAt:-99,
 };
 const player={x:-98,z:72,y:0,vy:0,heading:Math.PI,speed:0,grounded:true};
 const stagPos={x:-92,z:70,heading:Math.PI-.4};
-let camYaw=Math.PI,camPitch=.15,camDist=8;
+let camYaw=Math.PI,camPitch=.15,camDist=10.5;
 // Camera feel state: smoothed focus height, speed pull-back, occlusion pull-in.
 let camFocusY=null,camZoom=1,camOcclusion=1;
 const vFocus=new THREE.Vector3(),vCamPos=new THREE.Vector3(),vLook=new THREE.Vector3(),
   vCinePos=new THREE.Vector3(),vCineLook=new THREE.Vector3(),vProject=new THREE.Vector3();
-let jumpBuffer=0,coyote=0,camBlend=0,landDip=0,frameAcc=0,frameN=0,qualityChecked=false,stagPitch=0,stagRoll=0;
+let jumpBuffer=0,coyote=0,snapCam=false,camBlend=0,landDip=0,frameAcc=0,frameN=0,qualityChecked=false,stagPitch=0,stagRoll=0;
 const vSeat=new THREE.Vector3();
 function poseStag(refY,dt){
   const fx=Math.sin(stagPos.heading),fz=Math.cos(stagPos.heading),rx=Math.cos(stagPos.heading),rz=-Math.sin(stagPos.heading);
@@ -247,10 +267,10 @@ function cameraClearance(fx,fy,fz,dx,dy,dz,maxDist){
   const a=dx*dx+dz*dz;
   if(a<1e-5)return safe;
   for(const c of colliders){
-    if(c.camera===false)continue;
+    if(c.camera===false)continue; // canopy discs (solid:false) use a shrunken radius below
     const top=c.yMax!==undefined?c.yMax:(c.h!==undefined?groundHeight(c.x,c.z)+c.h:1e9);
     const bottom=c.yMin!==undefined?c.yMin:-1e9;
-    const ox=fx-c.x,oz=fz-c.z,r=c.r+.4,cc=ox*ox+oz*oz-r*r;
+    const ox=fx-c.x,oz=fz-c.z,r=(c.solid===false?c.r*.45:c.r)+.4,cc=ox*ox+oz*oz-r*r;
     if(cc<=0)continue; // focus already inside: do not yank the camera
     const b=2*(ox*dx+oz*dz),disc=b*b-4*a*cc;
     if(disc<0)continue;
@@ -265,7 +285,8 @@ const keys={};
 window.__ember={player,state,keys,stagPos,stag,pilgrim,villagers,colliders,camera,scene,refs,
   height:{ground:groundHeight,surface:surfaceHeight,bridge:bridgeHeight},
   view:{get yaw(){return camYaw},set yaw(v){camYaw=v},get pitch(){return camPitch},set pitch(v){camPitch=v},
-    get dist(){return camDist},set dist(v){camDist=v}}}; // acceptance/debug hook
+    get dist(){return camDist},set dist(v){camDist=v}},
+  snapCamera(){snapCam=true;camOcclusion=1;camFocusY=null}}; // acceptance/debug hook
 addEventListener('keydown',e=>{
   if(e.repeat)return; // a late repeat after keyup must not re-stick a key
   keys[e.code]=true;
@@ -291,6 +312,19 @@ addEventListener('pointermove',e=>{
   lastX=e.clientX;lastY=e.clientY;
 });
 canvas.addEventListener('wheel',e=>{camDist=Math.max(5.5,Math.min(24,camDist+e.deltaY*.02))});
+// Touch controls (nipplejs, MIT): left-thumb dynamic joystick feeds the
+// same analog input as WASD; right side keeps drag-look. Buttons mirror
+// E / F / Space. Only shown on coarse pointers (CSS media query).
+const joy={x:0,y:0,active:false};
+if(matchMedia('(pointer:coarse)').matches){
+  const stick=nipplejs.create({zone:$('stick-zone'),mode:'dynamic',color:'rgba(255,202,106,.9)',size:118,threshold:.08});
+  stick.on('move',(e,d)=>{if(d&&d.vector){joy.x=d.vector.x;joy.y=d.vector.y;joy.active=true}});
+  stick.on('end',()=>{joy.x=0;joy.y=0;joy.active=false});
+  const bind=(id,fn)=>{const el=$(id);el.addEventListener('touchstart',e=>{e.preventDefault();fn()},{passive:false})};
+  bind('btn-interact',()=>{if(state.started)interact()});
+  bind('btn-ride',()=>{if(state.started&&!state.dialogOpen)toggleRide()});
+  bind('btn-jump',()=>{jumpBuffer=.13});
+}
 
 // One source of truth for the objective. The pill, quest card, light pillar,
 // dotted route, edge arrow and minimap all read this same point.
@@ -320,10 +354,12 @@ function guide(go,keysText,seconds=0){
   $('guide').classList.remove('hidden');state.guideUntil=seconds?state.time+seconds:0;
 }
 function guideForQuest(){
-  if(state.quest===0)guide('Go to Elder Mara by the village well.','WASD move · E talk when close');
-  else if(state.quest===1)guide(`Touch the glowing shard at ${objective().where}.`,'Follow the amber halo · walk into the shard');
-  else if(state.quest===2)guide(`Light the ${objective().where} beacon.`,'Follow the amber halo · E at the brazier');
-  else if(state.quest===3)guide('Ring the Sunken Bell at the tower door.','Follow the amber halo · E at the door');
+  // One guidance voice at a time: the guide card shows for 14 s per task,
+  // then the quest card + distance pill carry it alone.
+  if(state.quest===0)guide('Go to Elder Mara by the village well.','WASD move · E talk when close',14);
+  else if(state.quest===1)guide(`Touch the glowing shard at ${objective().where}.`,'Follow the amber halo · walk into the shard',14);
+  else if(state.quest===2)guide(`Light the ${objective().where} beacon.`,'Follow the amber halo · E at the brazier',14);
+  else if(state.quest===3)guide('Ring the Sunken Bell at the tower door.','Follow the amber halo · E at the door',14);
   else $('guide').classList.add('hidden');
 }
 function showDialog(key){
@@ -402,7 +438,12 @@ function toggleRide(){
     const spot=DISMOUNT_OFFSETS.map(o=>[rx*o[0]+fx*o[1],rz*o[0]+fz*o[1]])
       .find(o=>!blockedAt(stagPos.x+o[0],stagPos.z+o[1],y));
     if(!spot){toast('No room to dismount here. Move into the open first.');return}
-    state.riding=false;state.rideBlend=1;state.visualY=STAG_SEAT_Y;
+    // Glide down from the saddle over ~0.5 s instead of teleporting to
+    // the ground and dropping the last seat-height in a snap.
+    state.riding=false;state.rideBlend=1;state.dismountBlend=0;
+    state.dismountFromX=pilgrim.group.position.x;
+    state.dismountFromY=pilgrim.group.position.y;
+    state.dismountFromZ=pilgrim.group.position.z;
     player.x=stagPos.x+spot[0];player.z=stagPos.z+spot[1];
     player.y=surfaceHeight(player.x,player.z,y);player.vy=0;player.grounded=true;player.speed=0;
     toast('You dismount. The stag waits here.');return}
@@ -464,8 +505,10 @@ function frame(){
   const rawDt=clock.getDelta(),dt=Math.min(rawDt,.05),t=clock.elapsedTime;
   // Adaptive quality: weak GPUs drop pixel ratio once, early.
   if(state.started&&!qualityChecked){frameAcc+=rawDt;frameN++;
-    if(frameN>=90){qualityChecked=true;
-      if(frameAcc/frameN>.04&&renderer.getPixelRatio()>1){renderer.setPixelRatio(1);resize()}}}
+    if(frameAcc>=3){qualityChecked=true;
+      const avg=frameAcc/frameN;
+      if(avg>.04&&renderer.getPixelRatio()>1){renderer.setPixelRatio(1);resize()}
+      if(avg>.085&&composer&&!fxForce){composer=null;window.__composer=null}}} // weak GPU: plain render beats a slideshow
   if(state.started&&!state.mapOpen&&!state.dialogOpen&&!state.helpOpen)state.time+=dt;
 
   // Movement relative to camera.
@@ -473,8 +516,9 @@ function frame(){
   if(state.started&&!state.mapOpen&&!state.dialogOpen&&!state.helpOpen){
     if(keys.KeyW||keys.ArrowUp)iz+=1;if(keys.KeyS||keys.ArrowDown)iz-=1;
     if(keys.KeyA||keys.ArrowLeft)ix-=1;if(keys.KeyD||keys.ArrowRight)ix+=1;
+    if(joy.active){ix+=joy.x;iz+=joy.y}
   }
-  const mounting=state.riding&&state.rideBlend<1;
+  const mounting=(state.riding&&state.rideBlend<1)||state.dismountBlend<1;
   const moving=(ix||iz)&&!mounting;
   // Wading applies only to real lake water, never to the road, the bridge
   // deck or the ramps. Water is slow AND says so; the road is the fast way.
@@ -485,13 +529,13 @@ function frame(){
     Math.hypot(player.x-48,player.z-42)<60;
   if(inWater!==state.inWater){
     state.inWater=inWater;
-    if(inWater&&state.started&&state.time-state.waterToastAt>25){
-      state.waterToastAt=state.time;toast('Wading slows you. The amber road and bridge are faster.');}
+    if(inWater&&state.started)state.waterToastAt=state.time; // status pill alone carries this; no duplicate toast
   }
   if(inWater!==frame.lastWater){frame.lastWater=inWater;
     $('status-pill').classList.toggle('hidden',!inWater||!state.started)}
   const run=keys.ShiftLeft||keys.ShiftRight;
-  const topSpeed=(state.riding?(run?27:16):(run?13.5:8.2))*(inWater?.45:onRoad?1.22:1);
+  const joyMag=joy.active?Math.min(1,Math.hypot(joy.x,joy.y)):1;
+  const topSpeed=(state.riding?(run?27:16):(run?13.5:8.2))*(inWater?.45:onRoad?1.22:1)*joyMag;
   player.speed+= ((moving?topSpeed:0)-player.speed)*Math.min(1,dt*5);
   if(moving){
     const moveYaw=camYaw-Math.atan2(ix,iz);
@@ -570,18 +614,18 @@ function frame(){
   jumpBuffer=Math.max(0,jumpBuffer-dt);
   coyote=player.grounded?.13:Math.max(0,coyote-dt);
   if(jumpBuffer>0&&coyote>0&&state.started&&!state.riding){
-    player.vy=8.8;player.grounded=false;jumpBuffer=0;coyote=0;
+    player.vy=8.8;player.grounded=false;jumpBuffer=0;coyote=0;sfx.jump();
     burst(player.x,ground+.4,player.z,0xd8bd8a,16,2.6);}
   if(!player.grounded){player.vy-=24*dt;player.y+=player.vy*dt;
     if(player.y<=ground){const fall=-player.vy;player.y=ground;player.grounded=true;player.vy=0;
-      if(fall>3&&!wasGrounded){landDip=Math.min(.55,.12+fall*.03); // knees absorb the landing
+      if(fall>3&&!wasGrounded){sfx.land();landDip=Math.min(.55,.12+fall*.03); // knees absorb the landing
         if(fall>6)burst(player.x,ground+.4,player.z,0xd8bd8a,22,3.2)}}}
   else player.y=ground;
   landDip=Math.max(0,landDip-dt*1.6);
 
   // Mounting blends the pilgrim from the ground up into the saddle.
   if(state.riding&&state.rideBlend<1){
-    state.rideBlend=Math.min(1,state.rideBlend+dt/.34);
+    state.rideBlend=Math.min(1,state.rideBlend+dt/.55);
     const e=smooth01(state.rideBlend);
     player.x=state.mountFromX+(stagPos.x-state.mountFromX)*e;
     player.z=state.mountFromZ+(stagPos.z-state.mountFromZ)*e;
@@ -592,16 +636,22 @@ function frame(){
   poseStag(state.riding?player.y:stag.group.position.y,dt);
   const seated=state.riding&&state.rideBlend>=1;
   animateStag(stag,seated?player.speed:0,t,dt);
-  state.visualY=Math.max(0,state.visualY-dt*14); // dismount drop, visual only
+  if(state.dismountBlend<1)state.dismountBlend=Math.min(1,state.dismountBlend+dt/.5);
   pilgrim.group.rotation.order='YXZ';
   if(state.riding){
     vSeat.set(0,STAG_SEAT_Y,0).applyEuler(stag.group.rotation).add(stag.group.position);
     const e=smooth01(state.rideBlend);
     pilgrim.group.position.set(state.mountFromX+(vSeat.x-state.mountFromX)*e,
-      state.mountFromY+(vSeat.y-state.mountFromY)*e,state.mountFromZ+(vSeat.z-state.mountFromZ)*e);
+      state.mountFromY+(vSeat.y-state.mountFromY)*e+Math.sin(e*Math.PI)*.32,state.mountFromZ+(vSeat.z-state.mountFromZ)*e);
     pilgrim.group.rotation.set(stagPitch*e,player.heading,stagRoll*e);
+  }else if(state.dismountBlend<1){
+    const e=smooth01(state.dismountBlend);
+    pilgrim.group.position.set(state.dismountFromX+(player.x-state.dismountFromX)*e,
+      state.dismountFromY+(player.y-state.dismountFromY)*e+Math.sin(e*Math.PI)*.22,
+      state.dismountFromZ+(player.z-state.dismountFromZ)*e);
+    pilgrim.group.rotation.set(0,player.heading,0);
   }else{
-    pilgrim.group.position.set(player.x,player.y+state.visualY,player.z);
+    pilgrim.group.position.set(player.x,player.y,player.z);
     pilgrim.group.rotation.set(0,player.heading,0);
   }
   heroRing.position.set(player.x,(state.riding?stagGround:player.y)+.18,player.z);
@@ -679,7 +729,11 @@ function frame(){
   const distText=state.quest===4?'✦ Free roam':`◆ ${dist} m — ${obj.where||obj.title}`;
   if(distText!==frame.lastDist){frame.lastDist=distText;$('quest-dist').textContent=distText;
     $('objective-pill').textContent=state.quest===4?'✦ Free roam — explore Embervale'
-      :`◆ Next: ${obj.title} · ${dist} m`}
+      :`◆ ${dist} m · ${obj.where||obj.title}`}
+  const controlsText=state.riding
+    ?'WASD ride · Shift gallop · F dismount · drag look · M map · N sound · H help'
+    :'WASD move · mouse drag look · Shift run · Space jump · E interact · F ride stag · M map · N sound · H help';
+  if(controlsText!==frame.lastControls){frame.lastControls=controlsText;$('controls').textContent=controlsText}
   if(state.started&&state.guideUntil&&state.time>state.guideUntil){
     state.guideUntil=0;$('guide').classList.add('hidden')}
   const hit=state.started&&!state.helpOpen?nearestInteract():null;
@@ -697,7 +751,7 @@ function frame(){
     $('compass-strip').innerHTML=dirs.concat(dirs,dirs).map(d=>
       `<span style="display:inline-block;width:74px;text-align:center">${d}</span>`).join('')}
   const headingDeg=(180-camYaw*180/Math.PI%360+360)%360;
-  const compassLeft=Math.round(150-74*8-headingDeg/45*74);
+  const compassLeft=Math.round(($('compass').clientWidth||300)/2-37-74*8-headingDeg/45*74); // span centre on the pin
   if(compassLeft!==frame.lastCompass){frame.lastCompass=compassLeft;
     $('compass-strip').style.left=compassLeft+'px'}
 
@@ -733,21 +787,25 @@ function frame(){
   // pulls in quickly when terrain or a solid object blocks the view, and
   // relaxes slowly again so passing a tree never pumps the zoom.
   const seatedCam=state.riding&&state.rideBlend>=1;
-  const focusTargetY=seatedCam?stagGround+4.35:player.y+2.35+state.visualY-landDip*.5;
+  const focusTargetY=seatedCam?stagGround+4.6:player.y+2.5-landDip*.5;
   if(camFocusY===null)camFocusY=focusTargetY;
   camFocusY=damp(camFocusY,focusTargetY,7.5,dt);
   camZoom=damp(camZoom,1+Math.min(1,player.speed/27)*.16,2.2,dt);
-  const wantDist=camDist*camZoom,cp=Math.cos(camPitch);
+  const wantDist=camDist*camZoom*(seatedCam?1.35:1),cp=Math.cos(camPitch);
   const dirX=-Math.sin(camYaw)*cp,dirY=Math.sin(camPitch),dirZ=-Math.cos(camYaw)*cp;
   const clear=cameraClearance(player.x,camFocusY,player.z,dirX,dirY,dirZ,wantDist);
   const clearRatio=Math.min(1,clear/wantDist);
   camOcclusion=damp(camOcclusion,clearRatio,clearRatio<camOcclusion?14:3,dt);
   const camReach=wantDist*camOcclusion;
   vFocus.set(player.x,camFocusY,player.z);
-  vCamPos.set(vFocus.x+dirX*camReach,vFocus.y+dirY*camReach,vFocus.z+dirZ*camReach);
+  // Shoulder offset: shift camera and look target right so the pilgrim,
+  // hat, backpack, cloak and lantern sit left of centre and never cover
+  // the route ahead.
+  const shoulder=state.started?2.1:0,shX=-Math.cos(camYaw)*shoulder,shZ=Math.sin(camYaw)*shoulder; // camera-right
+  vCamPos.set(vFocus.x+dirX*camReach+shX,vFocus.y+dirY*camReach,vFocus.z+dirZ*camReach+shZ);
   const camFloor=surfaceHeight(vCamPos.x,vCamPos.z,vCamPos.y+2)+.7;
   if(vCamPos.y<camFloor)vCamPos.y=camFloor; // never look through a hillside
-  vLook.set(vFocus.x+Math.sin(camYaw)*2.2,vFocus.y+.35,vFocus.z+Math.cos(camYaw)*2.2);
+  vLook.set(vFocus.x+Math.sin(camYaw)*2.2+shX,vFocus.y+.35,vFocus.z+Math.cos(camYaw)*2.2+shZ);
   if(!state.started||camBlend<1){
     // Cinematic postcard orbit on the title screen, blending into gameplay.
     const ang=t*.045+2.35;
@@ -758,7 +816,7 @@ function frame(){
     camera.position.lerpVectors(vCinePos,vCamPos,k);
     camera.lookAt(vCineLook.lerp(vLook,k));
   }else{
-    camera.position.lerp(vCamPos,Math.min(1,dt*8));
+    if(snapCam){camera.position.copy(vCamPos);snapCam=false}else camera.position.lerp(vCamPos,Math.min(1,dt*8));
     const cx=camera.position.x-vFocus.x,cy=camera.position.y-vFocus.y,cz=camera.position.z-vFocus.z;
     const reach=Math.hypot(cx,cy,cz);
     if(reach>.001){const finalClear=cameraClearance(vFocus.x,vFocus.y,vFocus.z,cx/reach,cy/reach,cz/reach,reach);
@@ -783,7 +841,7 @@ function frame(){
       arrow.textContent=`◆➤ ${dist}m`;arrow.classList.remove('hidden');
     }else arrow.classList.add('hidden');
   }else arrow.classList.add('hidden');
-  renderer.render(scene,camera);
+  if(composer)composer.render();else renderer.render(scene,camera);
 }
 refreshQuest();
 frame();
